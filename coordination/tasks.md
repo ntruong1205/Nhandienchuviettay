@@ -12,3 +12,4 @@ Trạng thái dùng chung gồm `Chờ`, `Đang làm`, `Chờ review` và `Xong`
 | TR-01 | Thành viên 2 | Dịch Việt → Anh sau khi duyệt văn bản | SP-02 | Chờ | |
 | QA-01 | Thành viên 1 | Đo lỗi nhận diện trên mẫu viết tay và đóng gói Android | INT-01 | Chờ | |
 | QA-02 | Thành viên 2 | Kiểm thử luồng sửa và dịch, chuẩn bị kịch bản demo | INT-01, TR-01 | Chờ | |
+| COORD-01 | Codex | Tạo nhật ký bàn giao và hướng dẫn agent cập nhật | | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md) |
