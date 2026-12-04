@@ -1,0 +1,22 @@
+name: nhandienchuviettay
+description: "Đồ án Flutter nhận diện chữ viết tay tiếng Việt."
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.7
+  flutter: ">=3.47.9"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  google_mlkit_digital_ink_recognition: ^1.0.3
+  google_mlkit_translation: ^1.0.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
