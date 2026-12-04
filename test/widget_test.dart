@@ -1,10 +1,110 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nhandienchuviettay/app/handwriting_app.dart';
+import 'package:nhandienchuviettay/features/recognition/domain/photo_text_recognizer.dart';
+import 'package:nhandienchuviettay/features/spelling/data/vietnamese_spelling_corrector.dart';
 
 void main() {
-  testWidgets('Shows the handwriting app home screen', (tester) async {
-    await tester.pumpWidget(const HandwritingApp());
+  testWidgets('Reads a camera photo and preserves the original OCR result', (
+    tester,
+  ) async {
+    final recognizer = _FakeRecognizer('Em là học xinh.');
+    await tester.pumpWidget(
+      HandwritingApp(
+        photos: const _FakePhotoSource(capturedPath: 'camera.jpg'),
+        recognizer: recognizer,
+        corrector: const VietnameseSpellingCorrector(),
+      ),
+    );
+    await tester.pumpAndSettle();
 
-    expect(find.text('Nhận diện chữ viết tay'), findsOneWidget);
+    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+    await tester.pumpAndSettle();
+
+    expect(recognizer.imagePaths, ['camera.jpg']);
+    expect(_inputText(tester), 'Em là học xinh.');
+    final suggestion = find.text('học xinh → học sinh');
+    await tester.ensureVisible(suggestion);
+    await tester.tap(suggestion);
+    await tester.pumpAndSettle();
+
+    expect(_inputText(tester), 'Em là học sinh.');
+    final original = find.text('Văn bản OCR gốc');
+    await tester.ensureVisible(original);
+    await tester.tap(original);
+    await tester.pumpAndSettle();
+    expect(find.text('Em là học xinh.'), findsOneWidget);
   });
+
+  testWidgets('Recovers a photo and keeps the result if capture is cancelled', (
+    tester,
+  ) async {
+    final recognizer = _FakeRecognizer('Tiếng Việt.');
+    await tester.pumpWidget(
+      HandwritingApp(
+        photos: const _FakePhotoSource(recoveredPath: 'recovered.jpg'),
+        recognizer: recognizer,
+        corrector: const VietnameseSpellingCorrector(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+    await tester.pumpAndSettle();
+
+    expect(recognizer.imagePaths, ['recovered.jpg']);
+    expect(_inputText(tester), 'Tiếng Việt.');
+  });
+
+  testWidgets('Shows a visible message when the photo has no text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      HandwritingApp(
+        photos: const _FakePhotoSource(capturedPath: 'blank.jpg'),
+        recognizer: _FakeRecognizer('   '),
+        corrector: const VietnameseSpellingCorrector(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Chưa thấy chữ trong ảnh. Hãy chụp rõ hơn.'),
+      findsOneWidget,
+    );
+    expect(_inputText(tester), isEmpty);
+  });
+}
+
+String _inputText(WidgetTester tester) {
+  return tester.widget<TextField>(find.byType(TextField)).controller!.text;
+}
+
+final class _FakePhotoSource implements PhotoSource {
+  const _FakePhotoSource({this.capturedPath, this.recoveredPath});
+
+  final String? capturedPath;
+  final String? recoveredPath;
+
+  @override
+  Future<String?> takePhoto() async => capturedPath;
+
+  @override
+  Future<String?> recoverPhoto() async => recoveredPath;
+}
+
+final class _FakeRecognizer implements PhotoTextRecognizer {
+  _FakeRecognizer(this.result);
+
+  final String result;
+  final imagePaths = <String>[];
+
+  @override
+  Future<String> recognize(String imagePath) async {
+    imagePaths.add(imagePath);
+    return result;
+  }
 }
