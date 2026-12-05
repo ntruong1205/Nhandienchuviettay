@@ -77,6 +77,39 @@ void main() {
     );
     expect(_inputText(tester), isEmpty);
   });
+
+  testWidgets(
+    'Highlights spelling errors in realtime and allows applying or ignoring via inline bar',
+    (tester) async {
+      await tester.pumpWidget(
+        HandwritingApp(
+          photos: const _FakePhotoSource(),
+          recognizer: _FakeRecognizer(''),
+          corrector: const VietnameseSpellingCorrector(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Em là học xinh.');
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+
+      // Place cursor inside 'học xinh' (offset 8)
+      final controller = tester
+          .widget<TextField>(find.byType(TextField))
+          .controller!;
+      controller.selection = const TextSelection.collapsed(offset: 8);
+      await tester.pump();
+
+      expect(find.text('Áp dụng'), findsOneWidget);
+      expect(find.text('Bỏ qua'), findsOneWidget);
+
+      await tester.tap(find.text('Bỏ qua'));
+      await tester.pumpAndSettle();
+      expect(find.text('Áp dụng'), findsNothing);
+      expect(_inputText(tester), 'Em là học xinh.');
+    },
+  );
 }
 
 String _inputText(WidgetTester tester) {

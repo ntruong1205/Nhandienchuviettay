@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../features/recognition/domain/photo_text_recognizer.dart';
+import '../features/spelling/application/spelling_session_controller.dart';
 import '../features/spelling/domain/spelling_corrector.dart';
+import 'spelling_text_editing_controller.dart';
 
 class HandwritingApp extends StatelessWidget {
   const HandwritingApp({
@@ -46,28 +48,76 @@ class _OcrPage extends StatefulWidget {
 }
 
 class _OcrPageState extends State<_OcrPage> {
-  final _text = TextEditingController();
+  final _text = SpellingTextEditingController();
+  late final SpellingSessionController _session = SpellingSessionController(
+    corrector: widget.corrector,
+  );
   String? _original;
-  String? _notice;
-  var _suggestions = <SpellingSuggestion>[];
-  var _busy = false;
+  String? _ocrNotice;
+  var _ocrBusy = false;
+  SpellingSuggestion? _lastActive;
+  var _syncingController = false;
 
   @override
   void initState() {
     super.initState();
+    _session.addListener(_onSessionChanged);
+    _text.addListener(_onSelectionOrTextChanged);
     _readPhoto(widget.photos.recoverPhoto);
   }
 
   @override
   void dispose() {
+    _session.removeListener(_onSessionChanged);
+    _text.removeListener(_onSelectionOrTextChanged);
+    _session.dispose();
     _text.dispose();
     super.dispose();
   }
 
+  void _onSessionChanged() {
+    _syncHighlights();
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _onSelectionOrTextChanged() {
+    if (_syncingController) {
+      return;
+    }
+    final active = _session.suggestionAtCursor(_text.selection);
+    if (!_sameSpan(active, _lastActive)) {
+      _syncHighlights();
+      if (mounted) {
+        setState(() {});
+      }
+    }
+  }
+
+  void _syncHighlights() {
+    final active = _session.suggestionAtCursor(_text.selection);
+    _lastActive = active;
+    _syncingController = true;
+    try {
+      _text.updateSuggestions(_session.suggestions, active: active);
+    } finally {
+      _syncingController = false;
+    }
+  }
+
+  static bool _sameSpan(SpellingSuggestion? a, SpellingSuggestion? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    return a.start == b.start &&
+        a.end == b.end &&
+        a.replacement == b.replacement;
+  }
+
   Future<void> _readPhoto(Future<String?> Function() getPath) async {
     setState(() {
-      _busy = true;
-      _notice = null;
+      _ocrBusy = true;
+      _ocrNotice = null;
     });
 
     var errorMessage = 'Không lấy được ảnh. Hãy thử chụp lại.';
@@ -83,74 +133,33 @@ class _OcrPageState extends State<_OcrPage> {
         return;
       }
       if (text.trim().isEmpty) {
-        setState(() => _notice = 'Chưa thấy chữ trong ảnh. Hãy chụp rõ hơn.');
+        setState(
+          () => _ocrNotice = 'Chưa thấy chữ trong ảnh. Hãy chụp rõ hơn.',
+        );
         return;
       }
 
       _text.text = text;
-      setState(() {
-        _original = text;
-        _suggestions = [];
-      });
-      await _loadSuggestions();
+      setState(() => _original = text);
+      await _session.checkNow(text);
     } catch (_) {
       if (mounted) {
-        setState(() => _notice = errorMessage);
+        setState(() => _ocrNotice = errorMessage);
       }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
-      }
-    }
-  }
-
-  Future<void> _checkSpelling() async {
-    setState(() {
-      _busy = true;
-      _notice = null;
-      _suggestions = [];
-    });
-    try {
-      await _loadSuggestions();
-    } finally {
-      if (mounted) {
-        setState(() => _busy = false);
-      }
-    }
-  }
-
-  Future<void> _loadSuggestions() async {
-    final text = _text.text;
-    try {
-      final suggestions = await widget.corrector.suggest(text);
-      if (!mounted || text != _text.text) {
-        return;
-      }
-      setState(() {
-        _suggestions = suggestions;
-        _notice = suggestions.isEmpty
-            ? 'Chưa tìm thấy lỗi trong các cụm từ đã hỗ trợ.'
-            : null;
-      });
-    } catch (_) {
-      if (mounted && text == _text.text) {
-        setState(() => _notice = 'Không kiểm tra được chính tả. Hãy thử lại.');
+        setState(() => _ocrBusy = false);
       }
     }
   }
 
   void _applySuggestion(SpellingSuggestion suggestion) {
+    final applied = _session.applySuggestion(suggestion, _text.text);
     _text.value = TextEditingValue(
-      text: _text.text.replaceRange(
-        suggestion.start,
-        suggestion.end,
-        suggestion.replacement,
-      ),
-      selection: TextSelection.collapsed(
-        offset: suggestion.start + suggestion.replacement.length,
-      ),
+      text: applied.text,
+      selection: TextSelection.collapsed(offset: applied.cursorOffset),
     );
-    _checkSpelling();
+    _session.checkNow(applied.text);
   }
 
   Future<void> _copyText() async {
@@ -163,7 +172,10 @@ class _OcrPageState extends State<_OcrPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canUseText = !_busy && _text.text.trim().isNotEmpty;
+    final canUseText = !_ocrBusy && _text.text.trim().isNotEmpty;
+    final suggestions = _session.suggestions;
+    final active = _session.suggestionAtCursor(_text.selection);
+    final notice = _ocrNotice ?? _session.notice;
 
     return Scaffold(
       appBar: AppBar(title: const Text('OCR chữ viết tay tiếng Việt')),
@@ -172,17 +184,18 @@ class _OcrPageState extends State<_OcrPage> {
           padding: const EdgeInsets.all(16),
           children: [
             FilledButton.icon(
-              onPressed: _busy
+              onPressed: _ocrBusy
                   ? null
                   : () => _readPhoto(widget.photos.takePhoto),
               icon: const Icon(Icons.photo_camera_outlined),
               label: const Text('Chụp ảnh chữ viết tay'),
             ),
-            if (_busy) const LinearProgressIndicator(),
+            if (_ocrBusy || _session.isChecking)
+              const LinearProgressIndicator(),
             const SizedBox(height: 16),
             TextField(
               controller: _text,
-              readOnly: _busy,
+              readOnly: _ocrBusy,
               minLines: 4,
               maxLines: 10,
               keyboardType: TextInputType.multiline,
@@ -190,17 +203,58 @@ class _OcrPageState extends State<_OcrPage> {
                 labelText: 'Văn bản có thể chỉnh sửa',
                 border: OutlineInputBorder(),
               ),
-              onChanged: (_) => setState(() {
-                _suggestions = [];
-                _notice = null;
-              }),
+              onChanged: (value) {
+                if (_ocrNotice != null) {
+                  setState(() => _ocrNotice = null);
+                }
+                _session.onTextChanged(value);
+              },
             ),
+            if (active != null &&
+                active.start >= 0 &&
+                active.end <= _text.text.length) ...[
+              const SizedBox(height: 8),
+              Card.outlined(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_text.text.substring(active.start, active.end)} → ${active.replacement}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _ocrBusy
+                            ? null
+                            : () =>
+                                  _session.ignoreSuggestion(active, _text.text),
+                        child: const Text('Bỏ qua'),
+                      ),
+                      FilledButton.tonal(
+                        onPressed: _ocrBusy
+                            ? null
+                            : () => _applySuggestion(active),
+                        child: const Text('Áp dụng'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               children: [
                 OutlinedButton(
-                  onPressed: canUseText ? _checkSpelling : null,
+                  onPressed: canUseText
+                      ? () => _session.checkNow(_text.text)
+                      : null,
                   child: const Text('Kiểm tra chính tả'),
                 ),
                 TextButton.icon(
@@ -210,12 +264,12 @@ class _OcrPageState extends State<_OcrPage> {
                 ),
               ],
             ),
-            if (_notice case final notice?)
+            if (notice != null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(notice),
               ),
-            if (_suggestions.isNotEmpty) ...[
+            if (suggestions.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
                 'Gợi ý chính tả',
@@ -224,16 +278,18 @@ class _OcrPageState extends State<_OcrPage> {
               Wrap(
                 spacing: 8,
                 children: [
-                  for (final suggestion in _suggestions)
-                    ActionChip(
-                      onPressed: _busy
-                          ? null
-                          : () => _applySuggestion(suggestion),
-                      label: Text(
-                        '${_text.text.substring(suggestion.start, suggestion.end)}'
-                        ' → ${suggestion.replacement}',
+                  for (final suggestion in suggestions)
+                    if (suggestion.start >= 0 &&
+                        suggestion.end <= _text.text.length)
+                      ActionChip(
+                        onPressed: _ocrBusy
+                            ? null
+                            : () => _applySuggestion(suggestion),
+                        label: Text(
+                          '${_text.text.substring(suggestion.start, suggestion.end)}'
+                          ' → ${suggestion.replacement}',
+                        ),
                       ),
-                    ),
                 ],
               ),
             ],
