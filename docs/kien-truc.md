@@ -1,31 +1,28 @@
-# Kiến trúc và giao diện tích hợp
-
-## Luồng xử lý
+# Kiến trúc OCR ảnh và sửa chính tả
 
 ```text
-Canvas → Nét viết → Nhận diện vi → Văn bản gốc → Gợi ý chính tả
-                                                       ↓
-                                       Người dùng duyệt và sửa tay
-                                                       ↓
-                                         Sao chép hoặc dịch sang Anh
+Camera → Ảnh chụp → OCR chữ Latin → Văn bản OCR gốc
+                                          ↓
+                              Gợi ý theo cụm từ trong câu
+                                          ↓
+                              Duyệt, sửa tay và sao chép
 ```
 
 | Thành phần | Vị trí | Phụ trách |
 | --- | --- | --- |
-| Canvas và adapter Digital Ink | `lib/features/recognition/` | Thành viên 1 |
-| Từ điển, gợi ý và giao diện duyệt | `lib/features/spelling/` | Thành viên 2 |
-| Adapter dịch và quản lý mô hình dịch | `lib/features/translation/` | Thành viên 2 |
-| Màn hình và kết nối dịch vụ | `lib/app/` | Thành viên 1, thành viên 2 review |
+| Chụp ảnh và đọc chữ từ ảnh | `lib/features/recognition/` | Thành viên 1 |
+| Quy tắc ngữ cảnh và gợi ý chính tả | `lib/features/spelling/` | Thành viên 2 |
+| Màn hình OCR và chỉnh sửa | `lib/app/` | Thành viên 1, thành viên 2 review |
 
-## Quy ước chung
+## Giao diện tích hợp
 
-- Các giao diện Dart trong thư mục `domain/` cho phép widget dùng dịch vụ giả khi kiểm thử. Mỗi adapter gọi plugin ML Kit trong thư mục của tính năng tương ứng.
-- `HandwritingRecognizer.recognize` nhận danh sách nét theo thứ tự vẽ. Mỗi điểm có tọa độ theo pixel logic của canvas và thời gian tính bằng mili giây từ lúc bắt đầu phiên viết. Gọi `prepareModel` khi cần tải mô hình và `close` khi giải phóng dịch vụ. Dữ liệu rỗng trả danh sách ứng viên rỗng.
-- `SpellingCorrector.suggest` nhận nội dung hiện tại và trả gợi ý theo thứ tự vị trí, với các vùng không chồng nhau. Chỉ số `start` được tính theo UTF-16 của `String` trong Dart và `end` là vị trí ngay sau vùng sửa. Nếu cần chuẩn hóa Unicode để tra từ, adapter vẫn phải trả vị trí theo chuỗi gốc. Khi người dùng áp dụng một gợi ý hoặc sửa tay, tính lại gợi ý cho văn bản mới.
-- `TextTranslator.translateToEnglish` nhận văn bản hiện tại đã được người dùng duyệt. Giữ trạng thái tải mô hình dịch riêng với trạng thái nhận diện. Gọi `close` khi giải phóng dịch vụ.
+- `PhotoSource.takePhoto` mở camera hệ thống, trả đường dẫn ảnh tạm hoặc `null` khi người dùng hủy. `recoverPhoto` khôi phục ảnh nếu Android tái tạo activity khi camera mở. Dịch vụ dùng `image_picker`. [Hướng dẫn khôi phục dữ liệu của plugin](https://pub.dev/packages/image_picker#handling-mainactivity-destruction-on-android)
+- `PhotoTextRecognizer.recognize` nhận đường dẫn ảnh và trả văn bản mà ML Kit đọc được. Adapter tạo `InputImage` từ file và dùng `TextRecognitionScript.latin`. Google liệt kê tiếng Việt trong nhóm Latin được hỗ trợ. Nhóm cần đo riêng chất lượng trên ảnh chữ viết tay. [Ngôn ngữ OCR của ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2/languages?hl=vi)
+- `SpellingCorrector.suggest` nhận văn bản đang chỉnh sửa. Mỗi gợi ý chỉ định vùng cần thay bằng cặp chỉ số UTF-16 theo quy ước `String` của Dart, gồm `start` và loại trừ `end`. Các vùng gợi ý được sắp xếp theo vị trí và không chồng nhau. Màn hình tính lại gợi ý sau khi áp dụng.
+- Bộ chính tả dùng quy tắc cụm từ viết bằng Dart. Một gợi ý có thể sửa nhiều tiếng trong cùng cụm, giữ khoảng trắng và kiểu viết hoa nhất quán. Ví dụ, quy tắc “học xinh” đề xuất “học sinh”, còn từ “xinh” trong “rất xinh” được giữ nguyên.
+- Ứng dụng giữ bản OCR gốc để đối chiếu. Ảnh được xử lý trên thiết bị và lưu tạm bởi plugin camera. Widget test dùng camera và OCR giả để kiểm tra luồng, còn thử nghiệm trên Android kiểm tra chất lượng OCR thật.
 
-## Chọn thư viện
+## Mở rộng và đánh giá
 
-- Google ML Kit Digital Ink Recognition nhận các điểm của nét viết và có mô hình tiếng Việt `vi`. Bản đầu ưu tiên nhập bằng canvas trên Android. Nhận diện từ ảnh chụp và thiết lập iOS có thể được đánh giá sau mốc demo. [Mô hình Digital Ink của Google](https://developers.google.com/ml-kit/vision/digital-ink-recognition/base-models)
-- Bộ gợi ý chính tả chạy bằng Dart với từ điển có nguồn rõ ràng. Dùng một tập mẫu riêng để đánh giá khả năng nhận diện tên riêng, từ hợp lệ và lỗi dấu.
-- `google_mlkit_translation` phụ trách dịch sau khi duyệt. Cả mô hình nhận diện và mô hình dịch cần mạng để tải lần đầu. [Tài liệu ML Kit Translation](https://developers.google.com/ml-kit/language/translation)
+- Ưu tiên thử ảnh nét đậm, có ánh sáng đều, góc chụp thẳng. Thu thập thêm ảnh thiếu sáng, ảnh nghiêng và nhiều kiểu nét để biết trường hợp nào cần chụp lại. [Yêu cầu chất lượng ảnh của ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2/android)
+- Bổ sung quy tắc hoặc cách xếp hạng ứng viên dựa trên các tiếng lân cận. Đo cả gợi ý đúng và gợi ý sai, đặc biệt với câu đã đúng và tên riêng.
