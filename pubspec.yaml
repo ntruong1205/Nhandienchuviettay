@@ -1,5 +1,5 @@
 name: nhandienchuviettay
-description: "Đồ án Flutter nhận diện chữ viết tay tiếng Việt."
+description: "Đồ án Flutter OCR ảnh chữ viết tay và sửa chính tả tiếng Việt."
 publish_to: "none"
 version: 0.1.0+1
 
@@ -10,8 +10,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  google_mlkit_digital_ink_recognition: ^1.0.3
-  google_mlkit_translation: ^1.0.3
+  flutter_onnxruntime: ^1.10.0
+  google_mlkit_document_scanner: ^0.7.2
+  google_mlkit_text_recognition: ^1.0.3
+  image_picker: ^1.2.4
+  unorm_dart: ^0.3.4
 
 dev_dependencies:
   flutter_test:
@@ -20,3 +23,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/models/spelling_best_int8.onnx
+    - assets/models/word_vocab.json
+    - assets/models/char_vocab.json

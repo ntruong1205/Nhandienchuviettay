@@ -4,12 +4,13 @@ Trạng thái dùng chung gồm `Chờ`, `Đang làm`, `Chờ review` và `Xong`
 
 | Mã | Phụ trách | Công việc | Phụ thuộc | Trạng thái | PR hoặc bàn giao |
 | --- | --- | --- | --- | --- | --- |
-| HW-01 | Thành viên 1 | Canvas ghi nét, hoàn tác, xóa | | Chờ | |
-| HW-02 | Thành viên 1 | Nhận diện `vi`, tải mô hình và xử lý lỗi trên Android | | Chờ | |
-| SP-01 | Thành viên 2 | Bộ gợi ý chính tả tiếng Việt và bộ ca kiểm thử | | Chờ | |
-| SP-02 | Thành viên 2 | Màn hình sửa kết quả và duyệt gợi ý | | Chờ | |
-| INT-01 | Thành viên 1 | Nối canvas, nhận diện và màn hình kết quả | HW-01, HW-02, SP-01, SP-02 | Chờ | |
-| TR-01 | Thành viên 2 | Dịch Việt → Anh sau khi duyệt văn bản | SP-02 | Chờ | |
-| QA-01 | Thành viên 1 | Đo lỗi nhận diện trên mẫu viết tay và đóng gói Android | INT-01 | Chờ | |
-| QA-02 | Thành viên 2 | Kiểm thử luồng sửa và dịch, chuẩn bị kịch bản demo | INT-01, TR-01 | Chờ | |
+| OCR-01 | Codex | Chuyển đồ án sang OCR camera và tích hợp bản thử nghiệm sửa chính tả tiếng Việt | | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |
+| OCR-02 | Thành viên 1 | Kiểm tra camera và ML Kit trên ảnh chữ viết tay từ thiết bị Android thật | OCR-01 | Chờ | |
+| OCR-03 | Thành viên 1 | Lập bộ ảnh có đáp án và đo CER cho nhiều điều kiện chụp | OCR-02 | Chờ | |
+| SP-01 | Thành viên 2 | Mở rộng gợi ý theo ngữ cảnh câu và bộ ca kiểm thử tiếng Việt | OCR-01 | Chờ | |
+| SP-02 | Thành viên 2 | Kiểm thử duyệt gợi ý, sửa tay và đo tỷ lệ gợi ý sai trên câu đúng | SP-01 | Chờ | |
+| SP-03 | Codex | Đánh giá khả năng tích hợp Vietnamese Spell Correction | | Xong | [Kết quả đánh giá](handoffs/HANDOVER.md#công-việc-chung) |
+| SP-04 | Codex | Tích hợp backend AI offline ONNX (`best_327000`), ML Kit Document Scanner và kiểm tra chính tả realtime | OCR-01, SP-03 | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |
+| QA-01 | Thành viên 1 | Thử luồng OCR từ camera, đóng gói APK và kiểm tra thiết bị demo | OCR-03, SP-02 | Chờ | |
+| QA-02 | Thành viên 2 | Tổng hợp CER trước và sau khi duyệt chính tả, chuẩn bị kịch bản demo | OCR-03, SP-02 | Chờ | |
 | COORD-01 | Codex | Tạo nhật ký bàn giao và hướng dẫn agent cập nhật | | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md) |
