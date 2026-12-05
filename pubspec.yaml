@@ -12,6 +12,7 @@ dependencies:
     sdk: flutter
   google_mlkit_text_recognition: ^1.0.3
   image_picker: ^1.2.4
+  unorm_dart: ^0.3.4
 
 dev_dependencies:
   flutter_test:
