@@ -81,6 +81,9 @@ final class SpellingSessionController extends ChangeNotifier {
 
   Future<void> checkNow(String text) async {
     _debounceTimer?.cancel();
+    if (text != _lastText) {
+      _suggestions = const [];
+    }
     _lastText = text;
     if (text.trim().isEmpty) {
       _requestSeq++;
@@ -221,6 +224,7 @@ final class SpellingSessionController extends ChangeNotifier {
       if (_disposed || seq != _requestSeq || text != _lastText) {
         return;
       }
+      _suggestions = const [];
       _isChecking = false;
       _notice = 'Không kiểm tra được chính tả. Hãy thử lại.';
       notifyListeners();

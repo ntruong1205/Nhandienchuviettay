@@ -110,6 +110,43 @@ void main() {
       expect(_inputText(tester), 'Em là học xinh.');
     },
   );
+
+  testWidgets(
+    'Resets ignored words and prior suggestions when scanning a new photo',
+    (tester) async {
+      final photos = _QueuedPhotoSource(['p1.jpg', 'p2.jpg']);
+      final recognizer = _QueuedRecognizer([
+        'Em là học xinh.',
+        'Bạn là học xinh.',
+      ]);
+      await tester.pumpWidget(
+        HandwritingApp(
+          photos: photos,
+          recognizer: recognizer,
+          corrector: const VietnameseSpellingCorrector(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Scan photo 1 and ignore 'học xinh'
+      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+      await tester.pumpAndSettle();
+      final controller = tester
+          .widget<TextField>(find.byType(TextField))
+          .controller!;
+      controller.selection = const TextSelection.collapsed(offset: 8);
+      await tester.pump();
+      await tester.tap(find.text('Bỏ qua'));
+      await tester.pumpAndSettle();
+      expect(find.text('học xinh → học sinh'), findsNothing);
+
+      // Scan photo 2 -> ignore list from photo 1 must be cleared
+      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+      await tester.pumpAndSettle();
+      expect(_inputText(tester), 'Bạn là học xinh.');
+      expect(find.text('học xinh → học sinh'), findsOneWidget);
+    },
+  );
 }
 
 String _inputText(WidgetTester tester) {
@@ -140,4 +177,27 @@ final class _FakeRecognizer implements PhotoTextRecognizer {
     imagePaths.add(imagePath);
     return result;
   }
+}
+
+final class _QueuedPhotoSource implements PhotoSource {
+  _QueuedPhotoSource(this.paths);
+  final List<String?> paths;
+  int _index = 0;
+
+  @override
+  Future<String?> takePhoto() async =>
+      _index < paths.length ? paths[_index++] : null;
+
+  @override
+  Future<String?> recoverPhoto() async => null;
+}
+
+final class _QueuedRecognizer implements PhotoTextRecognizer {
+  _QueuedRecognizer(this.results);
+  final List<String> results;
+  int _index = 0;
+
+  @override
+  Future<String> recognize(String imagePath) async =>
+      _index < results.length ? results[_index++] : '';
 }

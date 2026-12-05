@@ -97,6 +97,44 @@ void main() {
       expect(controller.suggestions, isEmpty);
     },
   );
+
+  test('Clears stale suggestions when checkNow begins or fails', () async {
+    var shouldThrow = false;
+    final pending = Completer<List<SpellingSuggestion>>();
+    var call = 0;
+    final controller = SpellingSessionController(
+      corrector: _CallbackCorrector((text) {
+        call++;
+        if (call == 1) {
+          return Future.value(const [
+            SpellingSuggestion(start: 0, end: 4, replacement: 'Minh'),
+          ]);
+        }
+        if (shouldThrow) {
+          return Future<List<SpellingSuggestion>>.error(StateError('boom'));
+        }
+        return pending.future;
+      }),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.checkNow('Mihn đi học.');
+    expect(controller.suggestions.length, 1);
+
+    // While new checkNow is in flight, old suggestions must not linger
+    final future = controller.checkNow('Câu mới khác hẳn.');
+    expect(controller.suggestions, isEmpty);
+    pending.complete(const [
+      SpellingSuggestion(start: 0, end: 3, replacement: 'Câu'),
+    ]);
+    await future;
+    expect(controller.suggestions.length, 1);
+
+    shouldThrow = true;
+    await controller.checkNow('Văn bản mới nữa.');
+    expect(controller.suggestions, isEmpty);
+    expect(controller.notice, 'Không kiểm tra được chính tả. Hãy thử lại.');
+  });
 }
 
 final class _CallbackCorrector implements SpellingCorrector {

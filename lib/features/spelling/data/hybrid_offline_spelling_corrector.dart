@@ -68,18 +68,23 @@ final class HybridOfflineSpellingCorrector implements SpellingCorrector {
       _safeAiSuggest(text, maxIterations: maxIterations),
     ]);
 
+    final ruleSpans = <SpellingSuggestion>[];
     final accepted = <SpellingSuggestion>[];
     for (final suggestion in results[0]) {
-      if (_isValidAndNotIgnored(suggestion, text)) {
+      if (!_isValidRange(suggestion, text)) {
+        continue;
+      }
+      ruleSpans.add(suggestion);
+      if (!_isIgnored(suggestion, text)) {
         accepted.add(suggestion);
       }
     }
 
     for (final suggestion in results[1]) {
-      if (!_isValidAndNotIgnored(suggestion, text)) {
+      if (!_isValidRange(suggestion, text) || _isIgnored(suggestion, text)) {
         continue;
       }
-      final overlaps = accepted.any(
+      final overlaps = ruleSpans.any(
         (existing) =>
             existing.start < suggestion.end && suggestion.start < existing.end,
       );
@@ -108,14 +113,15 @@ final class HybridOfflineSpellingCorrector implements SpellingCorrector {
     }
   }
 
-  bool _isValidAndNotIgnored(SpellingSuggestion s, String text) {
-    if (s.start < 0 || s.end <= s.start || s.end > text.length) {
+  bool _isValidRange(SpellingSuggestion s, String text) {
+    return s.start >= 0 && s.end > s.start && s.end <= text.length;
+  }
+
+  bool _isIgnored(SpellingSuggestion s, String text) {
+    if (_ignoredWords.isEmpty) {
       return false;
     }
-    if (_ignoredWords.isEmpty) {
-      return true;
-    }
     final slice = text.substring(s.start, s.end).trim();
-    return !_ignoredWords.contains(VietnameseTokenizer.normalizeToken(slice));
+    return _ignoredWords.contains(VietnameseTokenizer.normalizeToken(slice));
   }
 }

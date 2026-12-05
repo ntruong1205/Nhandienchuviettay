@@ -139,6 +139,7 @@ class _OcrPageState extends State<_OcrPage> {
         return;
       }
 
+      _session.reset();
       _text.text = text;
       setState(() => _original = text);
       await _session.checkNow(text);

@@ -52,4 +52,20 @@ void main() {
     expect(res.length, 1);
     expect(text.substring(res.single.start, res.single.end), 'hocj');
   });
+
+  test('Ignoring a phrase rule also suppresses overlapping AI sub-token suggestions', () async {
+    const text = 'Em là học xinh đi hocj.';
+    final hybrid = HybridOfflineSpellingCorrector.withCustomAi(
+      ruleCorrector: const VietnameseSpellingCorrector(),
+      aiSuggest: (t, {maxIterations}) async => const [
+        SpellingSuggestion(start: 10, end: 14, replacement: 'sinh'),
+        SpellingSuggestion(start: 18, end: 22, replacement: 'học'),
+      ],
+    );
+    hybrid.ignoreWord('học xinh');
+
+    final res = await hybrid.suggest(text);
+    expect(res.length, 1);
+    expect(text.substring(res.single.start, res.single.end), 'hocj');
+  });
 }

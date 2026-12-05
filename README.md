@@ -13,6 +13,8 @@ Dùng Flutter 3.47.9 trở lên, Android SDK 36, Android NDK đầy đủ và JD
 ```bash
 flutter doctor
 flutter pub get
+# Tạo file assets/models/spelling_best_int8.onnx (~30.6 MB, chưa commit lên git)
+python tools/export_spelling_onnx.py
 flutter run
 ```
 
