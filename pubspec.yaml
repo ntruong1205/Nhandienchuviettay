@@ -23,3 +23,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/models/spelling_best_int8.onnx
+    - assets/models/word_vocab.json
+    - assets/models/char_vocab.json
