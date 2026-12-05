@@ -9,7 +9,7 @@ void main() {
   runApp(
     HandwritingApp(
       photos: ImagePickerPhotoSource(),
-      recognizer: const MlKitPhotoTextRecognizer(),
+      recognizer: MlKitPhotoTextRecognizer(),
       corrector: const VietnameseSpellingCorrector(),
     ),
   );
