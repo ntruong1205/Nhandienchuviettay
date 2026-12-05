@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../features/spelling/domain/spelling_corrector.dart';
+import 'theme/app_theme.dart';
 
 final class SpellingTextEditingController extends TextEditingController {
   SpellingTextEditingController({super.text});
@@ -32,16 +33,18 @@ final class SpellingTextEditingController extends TextEditingController {
       );
     }
 
-    final hasComposing =
+    final colors = SpellingThemeColors.of(context);
+    final rawHasComposing =
         withComposing &&
         value.composing.isValid &&
         !value.composing.isCollapsed;
-    final compStart = hasComposing
+    final compStart = rawHasComposing
         ? value.composing.start.clamp(0, currentText.length)
         : -1;
-    final compEnd = hasComposing
+    final compEnd = rawHasComposing
         ? value.composing.end.clamp(0, currentText.length)
         : -1;
+    final hasComposing = rawHasComposing && compStart < compEnd;
 
     final children = <InlineSpan>[];
     var cursor = 0;
@@ -79,9 +82,9 @@ final class SpellingTextEditingController extends TextEditingController {
           style: (style ?? const TextStyle()).copyWith(
             decoration: TextDecoration.underline,
             decorationStyle: TextDecorationStyle.wavy,
-            decorationColor: Colors.red,
+            decorationColor: colors.errorUnderline,
             decorationThickness: 1.8,
-            backgroundColor: isActive ? const Color(0x24DC2626) : null,
+            backgroundColor: isActive ? colors.activeErrorFill : null,
           ),
         ),
       );

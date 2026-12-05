@@ -1,31 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nhandienchuviettay/app/spelling_text_editing_controller.dart';
+import 'package:nhandienchuviettay/app/theme/app_theme.dart';
 import 'package:nhandienchuviettay/features/spelling/domain/spelling_corrector.dart';
 
 void main() {
   testWidgets(
-    'Renders red wavy underline for suggestions and clamps stale ranges safely',
+    'Renders theme red wavy underline, active error tint, and clamps stale ranges safely',
     (tester) async {
       final controller = SpellingTextEditingController(text: 'Tôi đi hocj.');
       addTearDown(controller.dispose);
+      const active = SpellingSuggestion(start: 7, end: 11, replacement: 'học');
       controller.updateSuggestions(const [
-        SpellingSuggestion(start: 7, end: 11, replacement: 'học'),
-        SpellingSuggestion(
-          start: 99,
-          end: 120,
-          replacement: 'oops',
-        ), // out-of-bounds must not throw
-      ]);
+        active,
+        SpellingSuggestion(start: 99, end: 120, replacement: 'oops'),
+      ], active: active);
 
       late TextSpan built;
       await tester.pumpWidget(
         MaterialApp(
+          theme: AppTheme.light(),
           home: Builder(
             builder: (context) {
               built = controller.buildTextSpan(
                 context: context,
-                style: const TextStyle(fontSize: 16),
+                style: AppTheme.editorTextStyle,
                 withComposing: true,
               );
               return const SizedBox();
@@ -38,7 +37,8 @@ void main() {
       final errorSpan = children.firstWhere((s) => s.text == 'hocj');
       expect(errorSpan.style?.decoration, TextDecoration.underline);
       expect(errorSpan.style?.decorationStyle, TextDecorationStyle.wavy);
-      expect(errorSpan.style?.decorationColor, Colors.red);
+      expect(errorSpan.style?.decorationColor, const Color(0xFFDC2626));
+      expect(errorSpan.style?.backgroundColor, const Color(0x24DC2626));
     },
   );
 
@@ -59,11 +59,12 @@ void main() {
     late TextSpan built;
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.light(),
         home: Builder(
           builder: (context) {
             built = controller.buildTextSpan(
               context: context,
-              style: const TextStyle(fontSize: 16),
+              style: AppTheme.editorTextStyle,
               withComposing: true,
             );
             return const SizedBox();
