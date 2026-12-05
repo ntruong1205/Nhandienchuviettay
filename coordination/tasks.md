@@ -9,6 +9,8 @@ Trạng thái dùng chung gồm `Chờ`, `Đang làm`, `Chờ review` và `Xong`
 | OCR-03 | Thành viên 1 | Lập bộ ảnh có đáp án và đo CER cho nhiều điều kiện chụp | OCR-02 | Chờ | |
 | SP-01 | Thành viên 2 | Mở rộng gợi ý theo ngữ cảnh câu và bộ ca kiểm thử tiếng Việt | OCR-01 | Chờ | |
 | SP-02 | Thành viên 2 | Kiểm thử duyệt gợi ý, sửa tay và đo tỷ lệ gợi ý sai trên câu đúng | SP-01 | Chờ | |
+| SP-03 | Codex | Đánh giá khả năng tích hợp Vietnamese Spell Correction | | Xong | [Kết quả đánh giá](handoffs/HANDOVER.md#công-việc-chung) |
+| SP-04 | Codex | Tích hợp backend AI offline ONNX (`best_327000`), ML Kit Document Scanner và kiểm tra chính tả realtime | OCR-01, SP-03 | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |
 | QA-01 | Thành viên 1 | Thử luồng OCR từ camera, đóng gói APK và kiểm tra thiết bị demo | OCR-03, SP-02 | Chờ | |
 | QA-02 | Thành viên 2 | Tổng hợp CER trước và sau khi duyệt chính tả, chuẩn bị kịch bản demo | OCR-03, SP-02 | Chờ | |
 | COORD-01 | Codex | Tạo nhật ký bàn giao và hướng dẫn agent cập nhật | | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md) |
