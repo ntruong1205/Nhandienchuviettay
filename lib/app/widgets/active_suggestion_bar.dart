@@ -13,8 +13,8 @@ final class ActiveSuggestionBar extends StatelessWidget {
 
   final String originalText;
   final String replacement;
-  final VoidCallback onApply;
-  final VoidCallback onIgnore;
+  final VoidCallback? onApply;
+  final VoidCallback? onIgnore;
 
   @override
   Widget build(BuildContext context) {

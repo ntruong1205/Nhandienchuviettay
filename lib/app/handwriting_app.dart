@@ -56,6 +56,7 @@ class _OcrPage extends StatefulWidget {
 
 class _OcrPageState extends State<_OcrPage> {
   final _text = SpellingTextEditingController();
+  final _suggestionBarKey = GlobalKey();
   late final SpellingSessionController _session = SpellingSessionController(
     corrector: widget.corrector,
   );
@@ -105,12 +106,26 @@ class _OcrPageState extends State<_OcrPage> {
 
   void _syncHighlights() {
     final active = _session.suggestionAtCursor(_text.selection);
+    final activated = active != null && !_sameSpan(active, _lastActive);
     _lastActive = active;
     _syncingController = true;
     try {
       _text.updateSuggestions(_session.suggestions, active: active);
     } finally {
       _syncingController = false;
+    }
+    if (activated) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final ctx = _suggestionBarKey.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            alignment: 1.0,
+            duration: const Duration(milliseconds: 150),
+          );
+        }
+      });
     }
   }
 
@@ -161,7 +176,10 @@ class _OcrPageState extends State<_OcrPage> {
 
       _session.reset();
       _text.text = text;
-      setState(() => _original = text);
+      setState(() {
+        _original = text;
+        _ocrBusy = false;
+      });
       await _session.checkNow(text);
     } catch (_) {
       if (mounted) {
@@ -171,7 +189,7 @@ class _OcrPageState extends State<_OcrPage> {
         });
       }
     } finally {
-      if (mounted) {
+      if (mounted && _ocrBusy) {
         setState(() => _ocrBusy = false);
       }
     }
@@ -215,146 +233,158 @@ class _OcrPageState extends State<_OcrPage> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
+        child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.all(16),
-          children: [
-            if (_ocrBusy)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: LinearProgressIndicator(minHeight: 3),
-              ),
-            ScanActionCard(
-              busy: _ocrBusy,
-              onScanPressed: () => _readPhoto(widget.photos.takePhoto),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Text(
-                  'Văn bản chỉnh sửa',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_ocrBusy)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: LinearProgressIndicator(minHeight: 3),
                 ),
-                const Spacer(),
-                if (suggestions.isNotEmpty)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.activeErrorFill,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      child: Text(
-                        '${suggestions.length} lỗi',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.errorUnderline,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            TextField(
-              controller: _text,
-              style: AppTheme.editorTextStyle,
-              readOnly: _ocrBusy,
-              minLines: 4,
-              maxLines: 10,
-              keyboardType: TextInputType.multiline,
-              decoration: const InputDecoration(
-                hintText: 'Văn bản sau khi quét sẽ hiện ở đây — hoặc gõ trực tiếp để kiểm tra chính tả realtime...',
+              ScanActionCard(
+                busy: _ocrBusy,
+                onScanPressed: () => _readPhoto(widget.photos.takePhoto),
               ),
-              onChanged: (value) {
-                if (_ocrNotice != null) {
-                  setState(() => _ocrNotice = null);
-                }
-                _session.onTextChanged(value);
-              },
-            ),
-            if (active != null &&
-                active.start >= 0 &&
-                active.end <= _text.text.length)
-              Padding(
-                key: ValueKey('${active.start}:${active.end}'),
-                padding: const EdgeInsets.only(top: 8),
-                child: ActiveSuggestionBar(
-                  originalText: _text.text.substring(active.start, active.end),
-                  replacement: active.replacement,
-                  onApply: () => _applySuggestion(active),
-                  onIgnore: () => _session.ignoreSuggestion(active, _text.text),
-                ),
-              ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: canUseText
-                      ? () => _session.checkNow(_text.text)
-                      : null,
-                  child: const Text('Kiểm tra chính tả'),
-                ),
-                TextButton.icon(
-                  onPressed: canUseText ? _copyText : null,
-                  icon: const Icon(Icons.copy_outlined),
-                  label: const Text('Sao chép'),
-                ),
-              ],
-            ),
-            if (_ocrNotice case final ocrNotice?) ...[
-              const SizedBox(height: 8),
-              NoticeBanner(
-                message: ocrNotice,
-                tone: _ocrNoticeTone,
-                actionLabel: 'Chụp lại',
-                onAction: _ocrBusy
-                    ? null
-                    : () => _readPhoto(widget.photos.takePhoto),
-              ),
-            ] else if (sessionNotice != null) ...[
-              const SizedBox(height: 8),
-              NoticeBanner(
-                message: sessionNotice,
-                tone: suggestions.isEmpty && _text.text.trim().isNotEmpty
-                    ? NoticeTone.success
-                    : NoticeTone.warning,
-              ),
-            ],
-            if (suggestions.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text('Gợi ý chính tả', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
+              const SizedBox(height: 16),
+              Row(
                 children: [
-                  for (final suggestion in suggestions)
-                    if (suggestion.start >= 0 &&
-                        suggestion.end <= _text.text.length)
-                      ActionChip(
-                        onPressed: _ocrBusy
-                            ? null
-                            : () => _applySuggestion(suggestion),
-                        label: Text(
-                          '${_text.text.substring(suggestion.start, suggestion.end)}'
-                          ' → ${suggestion.replacement}',
+                  Text(
+                    'Văn bản chỉnh sửa',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (suggestions.isNotEmpty)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.activeErrorFill,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          '${suggestions.length} lỗi',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.errorUnderline,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
+                    ),
                 ],
               ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _text,
+                style: AppTheme.editorTextStyle,
+                readOnly: _ocrBusy,
+                minLines: 4,
+                maxLines: 10,
+                scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 88),
+                keyboardType: TextInputType.multiline,
+                decoration: const InputDecoration(
+                  hintText: 'Văn bản sau khi quét sẽ hiện ở đây — hoặc gõ trực tiếp để kiểm tra chính tả realtime...',
+                ),
+                onChanged: (value) {
+                  if (_ocrNotice != null) {
+                    setState(() => _ocrNotice = null);
+                  }
+                  _session.onTextChanged(value);
+                },
+              ),
+              if (active != null &&
+                  active.start >= 0 &&
+                  active.end <= _text.text.length)
+                Padding(
+                  key: ValueKey('${active.start}:${active.end}'),
+                  padding: const EdgeInsets.only(top: 8),
+                  child: ActiveSuggestionBar(
+                    key: _suggestionBarKey,
+                    originalText: _text.text.substring(
+                      active.start,
+                      active.end,
+                    ),
+                    replacement: active.replacement,
+                    onApply: _ocrBusy ? null : () => _applySuggestion(active),
+                    onIgnore: _ocrBusy
+                        ? null
+                        : () => _session.ignoreSuggestion(active, _text.text),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: canUseText
+                        ? () => _session.checkNow(_text.text)
+                        : null,
+                    child: const Text('Kiểm tra chính tả'),
+                  ),
+                  TextButton.icon(
+                    onPressed: canUseText ? _copyText : null,
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('Sao chép'),
+                  ),
+                ],
+              ),
+              if (_ocrNotice case final ocrNotice?) ...[
+                const SizedBox(height: 8),
+                NoticeBanner(
+                  message: ocrNotice,
+                  tone: _ocrNoticeTone,
+                  actionLabel: 'Chụp lại',
+                  onAction: _ocrBusy
+                      ? null
+                      : () => _readPhoto(widget.photos.takePhoto),
+                ),
+              ] else if (sessionNotice != null) ...[
+                const SizedBox(height: 8),
+                NoticeBanner(
+                  message: sessionNotice,
+                  tone:
+                      sessionNotice ==
+                          'Chưa tìm thấy lỗi trong các cụm từ đã hỗ trợ.'
+                      ? NoticeTone.success
+                      : NoticeTone.error,
+                ),
+              ],
+              if (suggestions.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text('Gợi ý chính tả', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final suggestion in suggestions)
+                      if (suggestion.start >= 0 &&
+                          suggestion.end <= _text.text.length)
+                        ActionChip(
+                          onPressed: _ocrBusy
+                              ? null
+                              : () => _applySuggestion(suggestion),
+                          label: Text(
+                            '${_text.text.substring(suggestion.start, suggestion.end)}'
+                            ' → ${suggestion.replacement}',
+                          ),
+                        ),
+                  ],
+                ),
+              ],
+              if (_original case final original?) ...[
+                const SizedBox(height: 12),
+                OriginalOcrCard(originalText: original),
+              ],
             ],
-            if (_original case final original?) ...[
-              const SizedBox(height: 12),
-              OriginalOcrCard(originalText: original),
-            ],
-          ],
+          ),
         ),
       ),
     );
