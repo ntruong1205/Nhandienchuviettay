@@ -5,10 +5,22 @@ import unittest
 import numpy as np
 from PIL import Image, ImageDraw
 
-from ocr_benchmark_runner import OcrBenchmarkRunner, extract_line_boxes
+from ocr_benchmark_runner import (
+    OcrBenchmarkRunner,
+    extract_line_boxes,
+    preprocess_page,
+)
 
 
 class TestOcrBenchmarkRunner(unittest.TestCase):
+    def test_preprocess_page_matches_dart_round_half_away_from_zero_on_4_3_camera_photo(self):
+        # 1600x1200 (4:3) -> work 1280x960 -> detRatio=0.75 -> 960*0.75/32 = 22.5
+        # Dart (22.5).round() == 23 -> det_height == 736 (not Python round-to-even 704).
+        im = Image.new("RGB", (1600, 1200), (255, 255, 255))
+        page = preprocess_page(im)
+        self.assertEqual((page["work_width"], page["work_height"]), (1280, 960))
+        self.assertEqual((page["det_width"], page["det_height"]), (960, 736))
+
     def test_extract_line_boxes_merges_same_row_blobs_top_to_bottom(self):
         prob = np.zeros((120, 160), dtype=np.float32)
         dark = np.zeros((120, 160), dtype=np.float32)

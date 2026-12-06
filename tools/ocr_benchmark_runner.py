@@ -152,14 +152,19 @@ def suppress_grid_and_noise(gray: np.ndarray) -> np.ndarray:
     )
 
 
+def _dart_round(x: float) -> int:
+    """Match Dart double.round() (half away from zero)."""
+    return int(math.floor(x + 0.5)) if x >= 0.0 else -int(math.floor(-x + 0.5))
+
+
 def preprocess_page(image: Image.Image) -> dict:
     """Mirror HandwritingImagePreprocessor.preprocess for a PIL Image."""
     oriented = ImageOps.exif_transpose(image).convert("RGB")
     largest = max(oriented.width, oriented.height)
     if largest > _MAX_WORK_SIDE:
         scale = _MAX_WORK_SIDE / largest
-        work_w = max(1, round(oriented.width * scale))
-        work_h = max(1, round(oriented.height * scale))
+        work_w = max(1, _dart_round(oriented.width * scale))
+        work_h = max(1, _dart_round(oriented.height * scale))
         work_img = oriented.resize((work_w, work_h), Image.Resampling.BILINEAR)
     else:
         work_img = oriented
@@ -167,8 +172,8 @@ def preprocess_page(image: Image.Image) -> dict:
 
     work_rgb = np.asarray(work_img, dtype=np.uint8)
     det_ratio = min(1.0, _MAX_DET_SIDE / max(work_w, work_h))
-    det_w = max(32, round((work_w * det_ratio) / 32.0) * 32)
-    det_h = max(32, round((work_h * det_ratio) / 32.0) * 32)
+    det_w = max(32, _dart_round((work_w * det_ratio) / 32.0) * 32)
+    det_h = max(32, _dart_round((work_h * det_ratio) / 32.0) * 32)
 
     if det_w == work_w and det_h == work_h:
         det_img = work_img
@@ -215,15 +220,15 @@ def _single_line_fallback(
         return []
     bw = max_x - min_x + 1
     bh = max_y - min_y + 1
-    pad_x = max(6, round(bw * 0.05))
-    pad_y = max(4, round(bh * 0.12))
+    pad_x = max(6, _dart_round(bw * 0.05))
+    pad_y = max(4, _dart_round(bh * 0.12))
     scale_x = work_w / det_w
     scale_y = work_h / det_h
     box = LineBox(
-        left=round((min_x - pad_x) * scale_x),
-        top=round((min_y - pad_y) * scale_y),
-        right=round((max_x + 1 + pad_x) * scale_x),
-        bottom=round((max_y + 1 + pad_y) * scale_y),
+        left=_dart_round((min_x - pad_x) * scale_x),
+        top=_dart_round((min_y - pad_y) * scale_y),
+        right=_dart_round((max_x + 1 + pad_x) * scale_x),
+        bottom=_dart_round((max_y + 1 + pad_y) * scale_y),
     ).clamp_to(work_w, work_h)
     return [box] if (box.width >= 8 and box.height >= 8) else []
 
@@ -336,13 +341,13 @@ def extract_line_boxes(
 
     for x0, y0, x1, y1 in merged:
         lh = max(12.0, y1 - y0)
-        cy0 = max(0, round(y0 - lh * 0.40))
-        cy1 = min(det_h, round(y1 + lh * 0.40))
+        cy0 = max(0, _dart_round(y0 - lh * 0.40))
+        cy1 = min(det_h, _dart_round(y1 + lh * 0.40))
 
         col_ink = dark_mask[cy0:cy1, :].sum(axis=0)
-        max_gap = max(20, round(lh * 1.8))
+        max_gap = max(20, _dart_round(lh * 1.8))
 
-        nx0 = max(0, min(round(x0), det_w))
+        nx0 = max(0, min(_dart_round(x0), det_w))
         gap = 0
         for x in range(nx0 - 1, -1, -1):
             if col_ink[x] >= 3:
@@ -353,7 +358,7 @@ def extract_line_boxes(
                 if gap > max_gap:
                     break
 
-        nx1 = max(0, min(round(x1), det_w))
+        nx1 = max(0, min(_dart_round(x1), det_w))
         gap = 0
         for x in range(nx1, det_w):
             if col_ink[x] >= 3:
@@ -370,19 +375,19 @@ def extract_line_boxes(
             ty0 = cy0 + int(active_rows[0])
             ty1 = cy0 + int(active_rows[-1]) + 1
             tlh = max(12, ty1 - ty0)
-            v_pad = max(4, round(tlh * 0.14))
+            v_pad = max(4, _dart_round(tlh * 0.14))
             cy0 = max(0, ty0 - v_pad)
             cy1 = min(det_h, ty1 + v_pad)
 
-        h_pad = max(6, round(lh * 0.25))
+        h_pad = max(6, _dart_round(lh * 0.25))
         nx0 = max(0, nx0 - h_pad)
         nx1 = min(det_w, nx1 + h_pad)
 
         box = LineBox(
-            left=round(nx0 * scale_x),
-            top=round(cy0 * scale_y),
-            right=round(nx1 * scale_x),
-            bottom=round(cy1 * scale_y),
+            left=_dart_round(nx0 * scale_x),
+            top=_dart_round(cy0 * scale_y),
+            right=_dart_round(nx1 * scale_x),
+            bottom=_dart_round(cy1 * scale_y),
         ).clamp_to(work_w, work_h)
 
         if box.width >= 8 and box.height >= 8:
@@ -404,7 +409,7 @@ def prepare_line_tensor(
     crop_arr = work_rgb[clamped.top : clamped.top + crop_h, clamped.left : clamped.left + crop_w]
     crop_img = Image.fromarray(crop_arr, mode="RGB")
 
-    target_w = max(32, min(1024, round(32.0 * crop_w / crop_h)))
+    target_w = max(32, min(1024, _dart_round(32.0 * crop_w / crop_h)))
     resized = crop_img.resize((target_w, 32), Image.Resampling.BICUBIC)
     arr = np.asarray(resized, dtype=np.float32) / 255.0
     tensor = arr.transpose(2, 0, 1)[None].astype(np.float32)
