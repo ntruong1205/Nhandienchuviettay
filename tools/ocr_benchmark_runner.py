@@ -407,10 +407,34 @@ def extract_line_boxes(
 
         if box.width >= 8 and box.height >= 8:
             final_boxes.append(box)
-            if len(final_boxes) >= max_lines:
-                break
 
-    return final_boxes
+    return _suppress_contained_boxes(final_boxes, max_lines)
+
+
+def _suppress_contained_boxes(
+    boxes: list[LineBox], max_lines: int
+) -> list[LineBox]:
+    if not boxes or max_lines <= 0:
+        return []
+    by_area_desc = sorted(boxes, key=lambda b: b.width * b.height, reverse=True)
+    kept: list[LineBox] = []
+    for candidate in by_area_desc:
+        cand_area = candidate.width * candidate.height
+        contained = False
+        for parent in kept:
+            inter_w = max(
+                0, min(parent.right, candidate.right) - max(parent.left, candidate.left)
+            )
+            inter_h = max(
+                0, min(parent.bottom, candidate.bottom) - max(parent.top, candidate.top)
+            )
+            if inter_w * inter_h >= 0.70 * cand_area:
+                contained = True
+                break
+        if not contained:
+            kept.append(candidate)
+    kept.sort(key=lambda b: (b.top, b.left))
+    return kept[:max_lines]
 
 
 def prepare_line_tensor(

@@ -83,6 +83,20 @@ class TestOcrBenchmarkRunner(unittest.TestCase):
             with self.assertRaises(ValueError):
                 OcrBenchmarkRunner(paths=paths, enable_spelling=False)
 
+    def test_extract_line_boxes_drops_nested_descender_box(self) -> None:
+        det_w, det_h = 160, 120
+        prob = np.zeros((det_h, det_w), dtype=np.float32)
+        dark = np.zeros((det_h, det_w), dtype=np.float32)
+
+        prob[10:26, 20:140] = 0.9
+        dark[10:26, 20:140] = 180.0
+        dark[26:54, 50:56] = 180.0
+        prob[48:54, 50:62] = 0.9
+        dark[48:54, 50:62] = 180.0
+
+        boxes = extract_line_boxes(prob, dark, work_w=det_w, work_h=det_h)
+        self.assertEqual(len(boxes), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
