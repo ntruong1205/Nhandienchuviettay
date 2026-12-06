@@ -83,10 +83,19 @@ class TestSetupOcrModels(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = os.path.join(tmp, "out")
             missing_v2 = os.path.join(tmp, "does_not_exist")
-            with self.assertRaises(FileNotFoundError):
-                mod.setup_ocr_models(
-                    out_dir=out_dir, source="v2", v2_export_dir=missing_v2
-                )
+            missing_cache = os.path.join(tmp, "no_cache")
+            with (
+                mock.patch.object(mod, "SCRATCH_CACHE_DIR", missing_cache),
+                mock.patch.object(
+                    mod,
+                    "_download_file",
+                    side_effect=AssertionError("unexpected download before checking v2_export_dir"),
+                ),
+            ):
+                with self.assertRaises(FileNotFoundError):
+                    mod.setup_ocr_models(
+                        out_dir=out_dir, source="v2", v2_export_dir=missing_v2
+                    )
 
     def test_v2_source_rejects_corrupt_checksum(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

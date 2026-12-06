@@ -131,6 +131,22 @@ def _matches_expected(path: str, expected_size: int, expected_sha256: str | None
 
 
 def _setup_v2(out_dir: str, v2_export_dir: str, verify_sha256: bool) -> dict[str, int]:
+    for item in V2_OCR_ARTIFACTS:
+        v2_name = item.get("v2_local_name")
+        if v2_name is None:
+            continue
+        dest = os.path.join(out_dir, item["filename"])
+        expected_size = item["size"]
+        expected_sha = item.get("sha256") if verify_sha256 else None
+        if _matches_expected(dest, expected_size, expected_sha):
+            continue
+        src = os.path.join(v2_export_dir, v2_name)
+        if not os.path.exists(src):
+            raise FileNotFoundError(
+                f"Missing v2 export artifact '{src}'. Ensure vietocr_htr_v2/export/ is present, "
+                "or pass --source baseline explicitly."
+            )
+
     sizes: dict[str, int] = {}
     for item in V2_OCR_ARTIFACTS:
         filename = item["filename"]
