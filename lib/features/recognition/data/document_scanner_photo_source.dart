@@ -19,7 +19,7 @@ final class DocumentScannerPhotoSource implements PhotoSource {
       options: DocumentScannerOptions(
         documentFormats: const {DocumentFormat.jpeg},
         pageLimit: 1,
-        mode: ScannerMode.full,
+        mode: ScannerMode.base,
         isGalleryImport: true,
       ),
     );

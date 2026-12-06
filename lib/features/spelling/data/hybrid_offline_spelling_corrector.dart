@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
@@ -15,6 +16,7 @@ final class HybridOfflineSpellingCorrector implements SpellingCorrector {
   HybridOfflineSpellingCorrector({
     required this.ruleCorrector,
     required OnnxSpellingCorrector? aiCorrector,
+    this.aiTimeout = const Duration(seconds: 20),
   }) : _aiSuggest = aiCorrector == null
            ? null
            : ((text, {maxIterations}) => aiCorrector.suggestWithOptions(
@@ -27,12 +29,14 @@ final class HybridOfflineSpellingCorrector implements SpellingCorrector {
   HybridOfflineSpellingCorrector.withCustomAi({
     required this.ruleCorrector,
     required AiSuggestFn aiSuggest,
+    this.aiTimeout = const Duration(seconds: 20),
   }) : _aiSuggest = ((text, {maxIterations}) =>
            aiSuggest(text, maxIterations: maxIterations)),
        _aiAvailable = true;
 
   final SpellingCorrector ruleCorrector;
   final AiSuggestFn? _aiSuggest;
+  final Duration aiTimeout;
 
   final Set<String> _ignoredWords = <String>{};
   bool _aiAvailable;
@@ -106,8 +110,9 @@ final class HybridOfflineSpellingCorrector implements SpellingCorrector {
       return const [];
     }
     try {
-      return await fn(text, maxIterations: maxIterations);
-    } catch (_) {
+      return await fn(text, maxIterations: maxIterations).timeout(aiTimeout);
+    } catch (error, stackTrace) {
+      debugPrint('[HybridSpelling] AI fallback activated: $error\n$stackTrace');
       _aiAvailable = false;
       return const [];
     }
