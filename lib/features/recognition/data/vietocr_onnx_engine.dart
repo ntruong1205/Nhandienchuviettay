@@ -4,6 +4,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
+final class LineRecognitionDetails {
+  const LineRecognitionDetails({
+    required this.text,
+    required this.decodeSteps,
+    required this.encodeMs,
+    required this.decodeMs,
+  });
+
+  final String text;
+  final int decodeSteps;
+  final int encodeMs;
+  final int decodeMs;
+}
+
 abstract interface class VietOcrOnnxRuntime {
   Future<Float32List> runDetector(Float32List input, int height, int width);
 
@@ -12,7 +26,15 @@ abstract interface class VietOcrOnnxRuntime {
   Future<void> dispose();
 }
 
-final class FlutterVietOcrOnnxRuntime implements VietOcrOnnxRuntime {
+abstract interface class DetailedVietOcrOnnxRuntime
+    implements VietOcrOnnxRuntime {
+  Future<LineRecognitionDetails> recognizeLineDetailed(
+    Float32List lineTensor,
+    int width,
+  );
+}
+
+final class FlutterVietOcrOnnxRuntime implements DetailedVietOcrOnnxRuntime {
   FlutterVietOcrOnnxRuntime({
     this.detectorAssetPath = 'assets/models/ocr/ch_PP-OCRv4_det_infer.onnx',
     this.encoderAssetPath = 'assets/models/ocr/vietocr_encoder_fp16.onnx',
@@ -180,6 +202,15 @@ final class FlutterVietOcrOnnxRuntime implements VietOcrOnnxRuntime {
 
   @override
   Future<String> recognizeLine(Float32List lineTensor, int width) async {
+    final details = await recognizeLineDetailed(lineTensor, width);
+    return details.text;
+  }
+
+  @override
+  Future<LineRecognitionDetails> recognizeLineDetailed(
+    Float32List lineTensor,
+    int width,
+  ) async {
     final vocabFuture = _loadVocab();
     final encFuture = _ensureEncoderSession();
     final decFuture = _ensureDecoderSession();
@@ -191,6 +222,7 @@ final class FlutterVietOcrOnnxRuntime implements VietOcrOnnxRuntime {
     OrtValue? memoryTensor;
     Map<String, OrtValue>? encOutputs;
     try {
+      final encWatch = Stopwatch()..start();
       imgTensor = await OrtValue.fromList(lineTensor, [1, 3, 32, width]);
       final encInputName = encSession.inputNames.isNotEmpty
           ? encSession.inputNames.first
@@ -199,6 +231,7 @@ final class FlutterVietOcrOnnxRuntime implements VietOcrOnnxRuntime {
           .run({encInputName: imgTensor})
           .timeout(inferenceTimeout);
       memoryTensor = encOutputs.values.first;
+      encWatch.stop();
       try {
         await imgTensor.dispose();
       } catch (_) {}
@@ -211,8 +244,11 @@ final class FlutterVietOcrOnnxRuntime implements VietOcrOnnxRuntime {
           ? decSession.inputNames[1]
           : 'memory';
 
+      final decWatch = Stopwatch()..start();
+      var decodeSteps = 0;
       final ids = <int>[_sosId];
       for (var step = 0; step < maxDecodeSteps; step++) {
+        decodeSteps++;
         OrtValue? tokTensor;
         Map<String, OrtValue>? decOutputs;
         try {
@@ -253,6 +289,7 @@ final class FlutterVietOcrOnnxRuntime implements VietOcrOnnxRuntime {
           } catch (_) {}
         }
       }
+      decWatch.stop();
 
       final buffer = StringBuffer();
       for (var i = 1; i < ids.length; i++) {
@@ -261,7 +298,12 @@ final class FlutterVietOcrOnnxRuntime implements VietOcrOnnxRuntime {
           buffer.write(vocab[id]);
         }
       }
-      return buffer.toString();
+      return LineRecognitionDetails(
+        text: buffer.toString(),
+        decodeSteps: decodeSteps,
+        encodeMs: encWatch.elapsedMilliseconds,
+        decodeMs: decWatch.elapsedMilliseconds,
+      );
     } finally {
       if (encOutputs != null) {
         for (final value in encOutputs.values) {
