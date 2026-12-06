@@ -1,0 +1,24 @@
+[
+  {
+    "id": "hw_001",
+    "image": "images/hw_001.jpg",
+    "ground_truth": "Hôm nay em đi học sớm.",
+    "condition": "clear",
+    "writer": "tv1",
+    "mlkit_prediction": "Hom nay em di hoc som."
+  },
+  {
+    "id": "hw_002",
+    "image": "images/hw_002.jpg",
+    "ground_truth": "Vở ô ly sạch chữ viết tay tiếng Việt\nRèn luyện mỗi ngày.",
+    "condition": "grid",
+    "writer": "tv1"
+  },
+  {
+    "id": "hw_003",
+    "image": "images/hw_003.jpg",
+    "ground_truth": "Ánh sáng yếu và góc chụp hơi nghiêng.",
+    "condition": "dim_angled",
+    "writer": "tv2"
+  }
+]
