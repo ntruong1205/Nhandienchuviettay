@@ -22,8 +22,23 @@ _MAX_WORK_SIDE = 1280
 _MAX_DET_SIDE = 960
 _BG_RADIUS = 24
 _LINE_RADIUS = 35
+_PAD_ID = 0
 _SOS_ID = 1
 _EOS_ID = 2
+_MASK_ID = 3
+
+
+def decode_token_ids(ids: list[int], vocab: list[str]) -> str:
+    start_index = 1 if (ids and ids[0] == _SOS_ID) else 0
+    chars: list[str] = []
+    for token_id in ids[start_index:]:
+        if token_id == _EOS_ID:
+            break
+        if token_id in (_PAD_ID, _SOS_ID, _MASK_ID):
+            continue
+        if 0 <= token_id < len(vocab):
+            chars.append(vocab[token_id])
+    return "".join(chars)
 
 _TONE_NORM = (
     ("òa", "oà"),
@@ -484,9 +499,20 @@ class OcrBenchmarkRunner:
         opts.inter_op_num_threads = 1
 
         with open(self.paths.vocab_txt, encoding="utf-8") as f:
-            self.vocab = [line for line in f.read().splitlines() if line != "" or True]
+            self.vocab = f.read().replace("\r\n", "\n").split("\n")
             while self.vocab and self.vocab[-1] == "":
                 self.vocab.pop()
+        if (
+            len(self.vocab) != 233
+            or self.vocab[_PAD_ID] != "<pad>"
+            or self.vocab[_SOS_ID] != "<sos>"
+            or self.vocab[_EOS_ID] != "<eos>"
+            or self.vocab[232] != " "
+        ):
+            raise ValueError(
+                f"Invalid VietOCR vocab at {self.paths.vocab_txt}: "
+                f"len={len(self.vocab)}, expected 233"
+            )
 
         t0 = time.perf_counter()
         self.det_session = ort.InferenceSession(
@@ -579,12 +605,7 @@ class OcrBenchmarkRunner:
             ids.append(best_id)
         dec_ms = (time.perf_counter() - t_dec) * 1000.0
 
-        chars = [
-            self.vocab[token_id]
-            for token_id in ids[1:]
-            if _EOS_ID < token_id < len(self.vocab)
-        ]
-        return "".join(chars), steps, enc_ms, dec_ms
+        return decode_token_ids(ids, self.vocab), steps, enc_ms, dec_ms
 
     def _correct_text(self, text: str) -> str:
         if self.spell_session is None or not text.strip():
