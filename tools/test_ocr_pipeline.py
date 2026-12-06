@@ -10,6 +10,8 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageDraw
 
+from setup_ocr_models import DEFAULT_V2_EXPORT_DIR, V2_OCR_ARTIFACTS, compute_sha256
+
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(TOOLS_DIR)
 OCR_DIR = os.path.join(REPO_ROOT, "assets", "models", "ocr")
@@ -114,6 +116,74 @@ class TestOfflineOcrPipeline(unittest.TestCase):
             },
         )[0]
         self.assertEqual(logits.shape[-1], 233)
+
+    def test_vietocr_v2_onnx_contract_and_dynamic_widths(self) -> None:
+        enc_path = os.path.join(OCR_DIR, "vietocr_encoder_fp16.onnx")
+        dec_path = os.path.join(OCR_DIR, "vietocr_decoder_fp16.onnx")
+        vocab_path = os.path.join(OCR_DIR, "vietocr_vocab.txt")
+
+        # Single-file ONNX guarantee (no external .data sidecar)
+        self.assertFalse(os.path.exists(enc_path + ".data"))
+        self.assertFalse(os.path.exists(dec_path + ".data"))
+
+        with open(vocab_path, encoding="utf-8") as f:
+            vocab = f.read().replace("\r\n", "\n").split("\n")
+        while vocab and vocab[-1] == "":
+            vocab.pop()
+        self.assertEqual(len(vocab), 233)
+        self.assertEqual(vocab[:4], ["<pad>", "<sos>", "<eos>", "*"])
+        self.assertEqual(vocab[232], " ")
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 2
+        opts.inter_op_num_threads = 1
+        opts.add_session_config_entry("mlas.disable_kleidiai", "1")
+
+        enc = ort.InferenceSession(
+            enc_path, sess_options=opts, providers=["CPUExecutionProvider"]
+        )
+        dec = ort.InferenceSession(
+            dec_path, sess_options=opts, providers=["CPUExecutionProvider"]
+        )
+
+        self.assertEqual(
+            [(i.name, i.type) for i in enc.get_inputs()],
+            [("image", "tensor(float)")],
+        )
+        self.assertEqual(
+            [(o.name, o.type) for o in enc.get_outputs()],
+            [("memory", "tensor(float)")],
+        )
+        self.assertEqual(
+            [(i.name, i.type) for i in dec.get_inputs()],
+            [("tokens", "tensor(int64)"), ("memory", "tensor(float)")],
+        )
+        self.assertEqual(
+            [(o.name, o.type) for o in dec.get_outputs()],
+            [("logits", "tensor(float)")],
+        )
+
+        rng = np.random.default_rng(42)
+        for width in (32, 128, 512, 1024):
+            img_arr = rng.random((1, 3, 32, width), dtype=np.float32)
+            mem = enc.run(None, {"image": img_arr})[0]
+            self.assertEqual(mem.dtype, np.float32)
+            self.assertEqual(mem.ndim, 3)
+            self.assertEqual(mem.shape[1:], (1, 256))
+            self.assertTrue(np.isfinite(mem).all())
+
+            toks = np.array([[1], [4], [5], [6]], dtype=np.int64)
+            logits = dec.run(None, {"tokens": toks, "memory": mem})[0]
+            self.assertEqual(logits.dtype, np.float32)
+            self.assertEqual(logits.shape, (1, 233))
+            self.assertTrue(np.isfinite(logits).all())
+
+        if os.path.isdir(DEFAULT_V2_EXPORT_DIR):
+            expected_by_name = {item["filename"]: item for item in V2_OCR_ARTIFACTS}
+            for fname in ("vietocr_encoder_fp16.onnx", "vietocr_decoder_fp16.onnx", "vietocr_vocab.txt"):
+                fpath = os.path.join(OCR_DIR, fname)
+                self.assertEqual(os.path.getsize(fpath), expected_by_name[fname]["size"])
+                self.assertEqual(compute_sha256(fpath), expected_by_name[fname]["sha256"])
 
 
 if __name__ == "__main__":
