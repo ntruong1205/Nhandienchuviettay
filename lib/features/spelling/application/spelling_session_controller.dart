@@ -63,6 +63,7 @@ final class SpellingSessionController extends ChangeNotifier {
     _suggestions = _shiftSuggestionsOnEdit(_suggestions, _lastText, newText);
     _lastText = newText;
     _notice = null;
+    _isChecking = false;
     _requestSeq++;
     _debounceTimer?.cancel();
 
@@ -135,6 +136,7 @@ final class SpellingSessionController extends ChangeNotifier {
     _requestSeq++;
     _lastText = updated;
     _suggestions = nextSuggestions;
+    _isChecking = false;
     _notice = null;
     notifyListeners();
 
@@ -228,6 +230,11 @@ final class SpellingSessionController extends ChangeNotifier {
       _isChecking = false;
       _notice = 'Không kiểm tra được chính tả. Hãy thử lại.';
       notifyListeners();
+    } finally {
+      if (!_disposed && seq == _requestSeq && _isChecking) {
+        _isChecking = false;
+        notifyListeners();
+      }
     }
   }
 

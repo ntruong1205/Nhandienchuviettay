@@ -1,5 +1,6 @@
-import 'dart:typed_data';
+import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
@@ -25,11 +26,23 @@ final class FlutterOnnxSpellingRuntime implements OnnxSpellingRuntime {
     this.modelAssetPath = 'assets/models/spelling_best_int8.onnx',
     this.wordVocabAssetPath = 'assets/models/word_vocab.json',
     this.charVocabAssetPath = 'assets/models/char_vocab.json',
+    this.sessionInitTimeout = const Duration(seconds: 15),
+    this.inferenceTimeout = const Duration(seconds: 6),
   });
 
   final String modelAssetPath;
   final String wordVocabAssetPath;
   final String charVocabAssetPath;
+  final Duration sessionInitTimeout;
+  final Duration inferenceTimeout;
+
+  static final OrtSessionOptions _sessionOptions = OrtSessionOptions(
+    providers: const [OrtProvider.CPU],
+    intraOpNumThreads: 2,
+    interOpNumThreads: 1,
+    useArena: true,
+    sessionConfigs: const {'mlas.disable_kleidiai': '1'},
+  );
 
   final OnnxRuntime _ort = OnnxRuntime();
   SpellingVocab? _vocab;
@@ -72,18 +85,33 @@ final class FlutterOnnxSpellingRuntime implements OnnxSpellingRuntime {
   }
 
   Future<OrtSession> _createAndWarmSession() async {
-    final session = await _ort.createSessionFromAsset(modelAssetPath);
-    _session = session;
-    await _runOnSession(
-      session,
-      EncodedSegment(
-        wordIds: Int64List.fromList([SpellingVocab.unkId]),
-        charIds: Int64List.fromList([SpellingVocab.unkId]),
-        wordCount: 1,
-        maxCharLen: 1,
-      ),
-    );
-    return session;
+    OrtSession? session;
+    try {
+      session = await _ort
+          .createSessionFromAsset(modelAssetPath, options: _sessionOptions)
+          .timeout(sessionInitTimeout);
+      _session = session;
+      await _runOnSession(
+        session,
+        EncodedSegment(
+          wordIds: Int64List.fromList([SpellingVocab.unkId]),
+          charIds: Int64List.fromList([SpellingVocab.unkId]),
+          wordCount: 1,
+          maxCharLen: 1,
+        ),
+      );
+      return session;
+    } catch (error, stackTrace) {
+      debugPrint('[OnnxSpelling] Session init failed: $error\n$stackTrace');
+      _sessionFuture = null;
+      _session = null;
+      if (session != null) {
+        try {
+          await session.close();
+        } catch (_) {}
+      }
+      rethrow;
+    }
   }
 
   @override
@@ -109,10 +137,9 @@ final class FlutterOnnxSpellingRuntime implements OnnxSpellingRuntime {
         segment.wordCount,
         segment.maxCharLen,
       ]);
-      outputs = await session.run({
-        'word_ids': wordTensor,
-        'char_ids': charTensor,
-      });
+      outputs = await session
+          .run({'word_ids': wordTensor, 'char_ids': charTensor})
+          .timeout(inferenceTimeout);
       final errList = await outputs['err_probs']!.asFlattenedList();
       final corrList = await outputs['corr_ids']!.asFlattenedList();
       return OnnxPrediction(
@@ -122,11 +149,17 @@ final class FlutterOnnxSpellingRuntime implements OnnxSpellingRuntime {
     } finally {
       if (outputs != null) {
         for (final value in outputs.values) {
-          await value.dispose();
+          try {
+            await value.dispose();
+          } catch (_) {}
         }
       }
-      await wordTensor?.dispose();
-      await charTensor?.dispose();
+      try {
+        await wordTensor?.dispose();
+      } catch (_) {}
+      try {
+        await charTensor?.dispose();
+      } catch (_) {}
     }
   }
 
