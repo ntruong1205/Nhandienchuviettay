@@ -7,6 +7,8 @@ from PIL import Image, ImageDraw
 
 from ocr_benchmark_runner import (
     OcrBenchmarkRunner,
+    OcrModelPaths,
+    decode_token_ids,
     extract_line_boxes,
     preprocess_page,
 )
@@ -57,6 +59,43 @@ class TestOcrBenchmarkRunner(unittest.TestCase):
             self.assertGreater(res.det_ms, 0.0)
             self.assertGreaterEqual(res.total_ms, res.preprocess_ms + res.det_ms)
             self.assertTrue(os.path.exists(overlay_path))
+
+    def test_decode_token_ids_skips_mask_pad_sos_and_stops_at_eos(self) -> None:
+        # Review Focus #1
+        vocab = ["<pad>", "<sos>", "<eos>", "*"] + [
+            chr(0x21 + (i - 4) % 90) for i in range(4, 232)
+        ] + [" "]
+        vocab[10] = "a"
+        vocab[11] = "b"
+        vocab[12] = "c"
+        self.assertEqual(
+            decode_token_ids([1, 10, 3, 232, 0, 1, 11, 999, -1, 2, 12], vocab),
+            "a b",
+        )
+
+    def test_runner_rejects_corrupt_vocab(self) -> None:
+        # Review Focus #2
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_vocab = os.path.join(tmp, "bad_vocab.txt")
+            with open(bad_vocab, "w", encoding="utf-8") as f:
+                f.write("<pad>\n<sos>\n<eos>\n")
+            paths = OcrModelPaths(vocab_txt=bad_vocab)
+            with self.assertRaises(ValueError):
+                OcrBenchmarkRunner(paths=paths, enable_spelling=False)
+
+    def test_extract_line_boxes_drops_nested_descender_box(self) -> None:
+        det_w, det_h = 160, 120
+        prob = np.zeros((det_h, det_w), dtype=np.float32)
+        dark = np.zeros((det_h, det_w), dtype=np.float32)
+
+        prob[10:26, 20:140] = 0.9
+        dark[10:26, 20:140] = 180.0
+        dark[26:54, 50:56] = 180.0
+        prob[48:54, 50:62] = 0.9
+        dark[48:54, 50:62] = 180.0
+
+        boxes = extract_line_boxes(prob, dark, work_w=det_w, work_h=det_h)
+        self.assertEqual(len(boxes), 1)
 
 
 if __name__ == "__main__":

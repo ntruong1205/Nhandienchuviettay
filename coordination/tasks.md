@@ -9,6 +9,7 @@ Trạng thái dùng chung gồm `Chờ`, `Đang làm`, `Chờ review` và `Xong`
 | OCR-03 | Thành viên 1 | Lập bộ ảnh có đáp án và đo CER cho nhiều điều kiện chụp | OCR-02 | Chờ | |
 | OCR-04 | Codex | Nâng cấp OCR chữ viết tay offline (khử lưới ô ly + DBNet + VietOCR ONNX) và sửa lỗi treo "Đang kiểm tra" của ONNX chính tả | OCR-01, SP-04 | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |
 | OCR-05 | Codex | Bộ benchmark đo tốc độ & độ chính xác (CER/WER) cho pipeline DBNet + VietOCR ONNX và telemetry trên Android | OCR-04 | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |
+| OCR-06 | Codex | Tích hợp model VietOCR fine-tune `vietocr_htr_v2` ONNX FP16 vào app Flutter, lọc token `<mask>=3` và cấu hình ProGuard release | OCR-04, OCR-05 | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |
 | SP-01 | Thành viên 2 | Mở rộng gợi ý theo ngữ cảnh câu và bộ ca kiểm thử tiếng Việt | OCR-01 | Chờ | |
 | SP-02 | Thành viên 2 | Kiểm thử duyệt gợi ý, sửa tay và đo tỷ lệ gợi ý sai trên câu đúng | SP-01 | Chờ | |
 | SP-03 | Codex | Đánh giá khả năng tích hợp Vietnamese Spell Correction | | Xong | [Kết quả đánh giá](handoffs/HANDOVER.md#công-việc-chung) |

@@ -15,8 +15,10 @@ flutter doctor
 flutter pub get
 # Tạo file assets/models/spelling_best_int8.onnx (~30.6 MB, chưa commit lên git)
 python tools/export_spelling_onnx.py
-# Tải bộ model OCR chữ viết tay vào assets/models/ocr/ (~78 MB ONNX, chưa commit lên git)
+# Nạp bộ model OCR chữ viết tay vietocr_htr_v2 vào assets/models/ocr/ (~76.5 MB VietOCR FP16 + 4.7 MB DBNet, chưa commit lên git)
 python tools/setup_ocr_models.py
+# Nếu không có thư mục vietocr_htr_v2/export/ cục bộ, dùng bản baseline từ HuggingFace:
+# python tools/setup_ocr_models.py --source baseline
 flutter run
 ```
 

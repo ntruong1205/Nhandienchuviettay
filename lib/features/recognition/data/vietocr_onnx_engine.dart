@@ -53,8 +53,10 @@ final class FlutterVietOcrOnnxRuntime implements DetailedVietOcrOnnxRuntime {
   final Duration inferenceTimeout;
   final int maxDecodeSteps;
 
+  static const int _padId = 0;
   static const int _sosId = 1;
   static const int _eosId = 2;
+  static const int _maskId = 3;
 
   static final OrtSessionOptions _sessionOptions = OrtSessionOptions(
     providers: const [OrtProvider.CPU],
@@ -84,13 +86,47 @@ final class FlutterVietOcrOnnxRuntime implements DetailedVietOcrOnnxRuntime {
     return _vocabFuture ??= _loadVocabInternal();
   }
 
+  @visibleForTesting
+  static List<String> parseVocab(String raw) {
+    final lines = raw.replaceAll('\r\n', '\n').split('\n');
+    while (lines.isNotEmpty && lines.last.isEmpty) {
+      lines.removeLast();
+    }
+    if (lines.length != 233 ||
+        lines[_padId] != '<pad>' ||
+        lines[_sosId] != '<sos>' ||
+        lines[_eosId] != '<eos>' ||
+        lines[232] != ' ') {
+      throw FormatException(
+        'Invalid VietOCR vocab (length=${lines.length}, expected 233 with <pad>/<sos>/<eos> and trailing space)',
+      );
+    }
+    return lines;
+  }
+
+  @visibleForTesting
+  static String decodeTokenIds(List<int> ids, List<String> vocab) {
+    final startIndex = ids.isNotEmpty && ids.first == _sosId ? 1 : 0;
+    final buffer = StringBuffer();
+    for (var i = startIndex; i < ids.length; i++) {
+      final id = ids[i];
+      if (id == _eosId) {
+        break;
+      }
+      if (id == _padId || id == _sosId || id == _maskId) {
+        continue;
+      }
+      if (id >= 0 && id < vocab.length) {
+        buffer.write(vocab[id]);
+      }
+    }
+    return buffer.toString();
+  }
+
   Future<List<String>> _loadVocabInternal() async {
     try {
       final raw = await rootBundle.loadString(vocabAssetPath);
-      final lines = raw.split(RegExp(r'\r?\n'));
-      while (lines.isNotEmpty && lines.last.isEmpty) {
-        lines.removeLast();
-      }
+      final lines = parseVocab(raw);
       _vocab = lines;
       return lines;
     } catch (_) {
@@ -291,15 +327,8 @@ final class FlutterVietOcrOnnxRuntime implements DetailedVietOcrOnnxRuntime {
       }
       decWatch.stop();
 
-      final buffer = StringBuffer();
-      for (var i = 1; i < ids.length; i++) {
-        final id = ids[i];
-        if (id > _eosId && id < vocab.length) {
-          buffer.write(vocab[id]);
-        }
-      }
       return LineRecognitionDetails(
-        text: buffer.toString(),
+        text: decodeTokenIds(ids, vocab),
         decodeSteps: decodeSteps,
         encodeMs: encWatch.elapsedMilliseconds,
         decodeMs: decWatch.elapsedMilliseconds,

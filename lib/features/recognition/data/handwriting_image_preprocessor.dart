@@ -83,32 +83,53 @@ abstract final class HandwritingImagePreprocessor {
     }
 
     final oriented = img.bakeOrientation(decoded);
-    final workImg = _downscaleMaxSide(oriented, _maxWorkSide);
-    final workW = workImg.width;
-    final workH = workImg.height;
-    final workRgb = _extractRgbBytes(workImg);
+    final orientedRgb = _extractRgbBytes(oriented);
+    final origW = oriented.width;
+    final origH = oriented.height;
+    final largest = math.max(origW, origH);
+
+    late final Uint8List workRgb;
+    late final int workW;
+    late final int workH;
+    if (largest <= _maxWorkSide) {
+      workW = origW;
+      workH = origH;
+      workRgb = orientedRgb;
+    } else {
+      final scale = _maxWorkSide / largest;
+      workW = math.max(1, (origW * scale).round());
+      workH = math.max(1, (origH * scale).round());
+      workRgb = _resizeRgbAntialiasedBicubic(
+        srcRgb: orientedRgb,
+        srcWidth: origW,
+        srcHeight: origH,
+        dstWidth: workW,
+        dstHeight: workH,
+      );
+    }
 
     final detRatio = math.min(1.0, _maxDetSide / math.max(workW, workH));
     final detW = math.max(32, ((workW * detRatio) / 32.0).round() * 32);
     final detH = math.max(32, ((workH * detRatio) / 32.0).round() * 32);
 
-    final detImg = (detW == workW && detH == workH)
-        ? workImg
-        : img.copyResize(
-            workImg,
-            width: detW,
-            height: detH,
-            interpolation: img.Interpolation.linear,
+    final detRgb = (detW == workW && detH == workH)
+        ? workRgb
+        : _resizeRgbAntialiasedBicubic(
+            srcRgb: workRgb,
+            srcWidth: workW,
+            srcHeight: workH,
+            dstWidth: detW,
+            dstHeight: detH,
           );
 
     final count = detW * detH;
     final gray = Float32List(count);
-    var pIdx = 0;
-    for (var y = 0; y < detH; y++) {
-      for (var x = 0; x < detW; x++) {
-        final px = detImg.getPixel(x, y);
-        gray[pIdx++] = 0.299 * px.r + 0.587 * px.g + 0.114 * px.b;
-      }
+    for (var i = 0; i < count; i++) {
+      final base = i * 3;
+      gray[i] =
+          0.299 * detRgb[base] +
+          0.587 * detRgb[base + 1] +
+          0.114 * detRgb[base + 2];
     }
 
     final cleanDark = suppressGridAndNoise(gray, detW, detH);
@@ -446,13 +467,53 @@ abstract final class HandwritingImagePreprocessor {
 
       if (box.width >= 8 && box.height >= 8) {
         finalBoxes.add(box);
-        if (finalBoxes.length >= maxLines) {
-          break;
-        }
       }
     }
 
-    return finalBoxes;
+    return _suppressContainedBoxes(finalBoxes, maxLines);
+  }
+
+  static List<LineBox> _suppressContainedBoxes(
+    List<LineBox> boxes,
+    int maxLines,
+  ) {
+    if (boxes.isEmpty || maxLines <= 0) {
+      return const [];
+    }
+    final byAreaDesc = List<LineBox>.from(boxes)
+      ..sort((a, b) => (b.width * b.height).compareTo(a.width * a.height));
+
+    final kept = <LineBox>[];
+    for (final candidate in byAreaDesc) {
+      final candidateArea = candidate.width * candidate.height;
+      var contained = false;
+      for (final parent in kept) {
+        final interW = math.max(
+          0,
+          math.min(parent.right, candidate.right) -
+              math.max(parent.left, candidate.left),
+        );
+        final interH = math.max(
+          0,
+          math.min(parent.bottom, candidate.bottom) -
+              math.max(parent.top, candidate.top),
+        );
+        final interArea = interW * interH;
+        if (interArea >= 0.70 * candidateArea) {
+          contained = true;
+          break;
+        }
+      }
+      if (!contained) {
+        kept.add(candidate);
+      }
+    }
+
+    kept.sort((a, b) {
+      final cmp = a.top.compareTo(b.top);
+      return cmp != 0 ? cmp : a.left.compareTo(b.left);
+    });
+    return kept.length > maxLines ? kept.sublist(0, maxLines) : kept;
   }
 
   static ({Float32List tensor, int width}) prepareLineTensor({
@@ -465,41 +526,27 @@ abstract final class HandwritingImagePreprocessor {
     final cropW = math.max(1, clamped.width);
     final cropH = math.max(1, clamped.height);
 
-    final cropImg = img.Image(width: cropW, height: cropH, numChannels: 3);
-    for (var y = 0; y < cropH; y++) {
-      final srcRow = (clamped.top + y) * workWidth;
-      for (var x = 0; x < cropW; x++) {
-        final base = (srcRow + clamped.left + x) * 3;
-        cropImg.setPixelRgb(
-          x,
-          y,
-          workRgb[base],
-          workRgb[base + 1],
-          workRgb[base + 2],
-        );
-      }
-    }
-
+    const targetH = 32;
     final targetW = (32.0 * cropW / cropH).round().clamp(32, 1024);
-    final resized = img.copyResize(
-      cropImg,
-      width: targetW,
-      height: 32,
-      interpolation: img.Interpolation.cubic,
+    final resizedRgb = _resizeRgbAntialiasedBicubic(
+      srcRgb: workRgb,
+      srcWidth: workWidth,
+      srcHeight: workHeight,
+      dstWidth: targetW,
+      dstHeight: targetH,
+      cropLeft: clamped.left,
+      cropTop: clamped.top,
+      cropWidth: cropW,
+      cropHeight: cropH,
     );
 
-    const targetH = 32;
     final planeSize = targetH * targetW;
     final tensor = Float32List(3 * planeSize);
-    for (var y = 0; y < targetH; y++) {
-      final rowOff = y * targetW;
-      for (var x = 0; x < targetW; x++) {
-        final px = resized.getPixel(x, y);
-        final idx = rowOff + x;
-        tensor[idx] = px.r / 255.0;
-        tensor[planeSize + idx] = px.g / 255.0;
-        tensor[2 * planeSize + idx] = px.b / 255.0;
-      }
+    for (var i = 0; i < planeSize; i++) {
+      final base = i * 3;
+      tensor[i] = resizedRgb[base] / 255.0;
+      tensor[planeSize + i] = resizedRgb[base + 1] / 255.0;
+      tensor[2 * planeSize + i] = resizedRgb[base + 2] / 255.0;
     }
 
     return (tensor: tensor, width: targetW);
@@ -555,20 +602,147 @@ abstract final class HandwritingImagePreprocessor {
     return box.width >= 8 && box.height >= 8 ? [box] : const [];
   }
 
-  static img.Image _downscaleMaxSide(img.Image src, int maxSide) {
-    final largest = math.max(src.width, src.height);
-    if (largest <= maxSide) {
-      return src;
+  static ({
+    Int32List starts,
+    Int32List counts,
+    Int32List offsets,
+    Float32List weights,
+  })
+  _buildBicubicKernelTable(int srcLen, int dstLen) {
+    final scale = srcLen / dstLen;
+    final fscale = math.max(1.0, scale);
+    final support = 2.0 * fscale;
+    final starts = Int32List(dstLen);
+    final counts = Int32List(dstLen);
+    final offsets = Int32List(dstLen);
+
+    var totalTaps = 0;
+    for (var i = 0; i < dstLen; i++) {
+      final center = (i + 0.5) * scale;
+      final left = math.max(0, (center - support).floor());
+      final right = math.min(srcLen, (center + support).ceil());
+      final count = math.max(1, right - left);
+      starts[i] = math.min(left, srcLen - 1);
+      counts[i] = count;
+      offsets[i] = totalTaps;
+      totalTaps += count;
     }
-    final scale = maxSide / largest;
-    final w = math.max(1, (src.width * scale).round());
-    final h = math.max(1, (src.height * scale).round());
-    return img.copyResize(
-      src,
-      width: w,
-      height: h,
-      interpolation: img.Interpolation.linear,
-    );
+
+    final weights = Float32List(totalTaps);
+    for (var i = 0; i < dstLen; i++) {
+      final center = (i + 0.5) * scale;
+      final start = starts[i];
+      final count = counts[i];
+      final off = offsets[i];
+      var wSum = 0.0;
+      for (var k = 0; k < count; k++) {
+        final x = ((start + k + 0.5) - center) / fscale;
+        final ax = x < 0 ? -x : x;
+        final double w;
+        if (ax < 1.0) {
+          w = (1.5 * ax - 2.5) * ax * ax + 1.0;
+        } else if (ax < 2.0) {
+          w = ((-0.5 * ax + 2.5) * ax - 4.0) * ax + 2.0;
+        } else {
+          w = 0.0;
+        }
+        weights[off + k] = w;
+        wSum += w;
+      }
+      if (wSum > 0.0) {
+        final inv = 1.0 / wSum;
+        for (var k = 0; k < count; k++) {
+          weights[off + k] *= inv;
+        }
+      } else {
+        weights[off] = 1.0;
+      }
+    }
+
+    return (starts: starts, counts: counts, offsets: offsets, weights: weights);
+  }
+
+  /// Separable anti-aliased Bicubic resampling (Keys a=-0.5) matching Pillow.
+  static Uint8List _resizeRgbAntialiasedBicubic({
+    required Uint8List srcRgb,
+    required int srcWidth,
+    required int srcHeight,
+    required int dstWidth,
+    required int dstHeight,
+    int cropLeft = 0,
+    int cropTop = 0,
+    int? cropWidth,
+    int? cropHeight,
+  }) {
+    final cw = cropWidth ?? (srcWidth - cropLeft);
+    final ch = cropHeight ?? (srcHeight - cropTop);
+    if (cw == dstWidth && ch == dstHeight) {
+      if (cropLeft == 0 && cropTop == 0 && cw == srcWidth && ch == srcHeight) {
+        return srcRgb;
+      }
+      final copy = Uint8List(cw * ch * 3);
+      for (var y = 0; y < ch; y++) {
+        final srcStart = ((cropTop + y) * srcWidth + cropLeft) * 3;
+        copy.setRange(y * cw * 3, (y + 1) * cw * 3, srcRgb, srcStart);
+      }
+      return copy;
+    }
+
+    final kx = _buildBicubicKernelTable(cw, dstWidth);
+    final ky = _buildBicubicKernelTable(ch, dstHeight);
+
+    final tmp = Float32List(ch * dstWidth * 3);
+    for (var y = 0; y < ch; y++) {
+      final srcRowBase = ((cropTop + y) * srcWidth + cropLeft) * 3;
+      final tmpRowBase = y * dstWidth * 3;
+      for (var dx = 0; dx < dstWidth; dx++) {
+        final sx0 = kx.starts[dx];
+        final cnt = kx.counts[dx];
+        final wOff = kx.offsets[dx];
+        var r = 0.0;
+        var g = 0.0;
+        var b = 0.0;
+        for (var k = 0; k < cnt; k++) {
+          final w = kx.weights[wOff + k];
+          final pBase = srcRowBase + (sx0 + k) * 3;
+          r += srcRgb[pBase] * w;
+          g += srcRgb[pBase + 1] * w;
+          b += srcRgb[pBase + 2] * w;
+        }
+        final outBase = tmpRowBase + dx * 3;
+        tmp[outBase] = r;
+        tmp[outBase + 1] = g;
+        tmp[outBase + 2] = b;
+      }
+    }
+
+    final out = Uint8List(dstHeight * dstWidth * 3);
+    final rowStride = dstWidth * 3;
+    for (var dy = 0; dy < dstHeight; dy++) {
+      final sy0 = ky.starts[dy];
+      final cnt = ky.counts[dy];
+      final wOff = ky.offsets[dy];
+      final outRowBase = dy * rowStride;
+      for (var dx = 0; dx < dstWidth; dx++) {
+        final colBase = dx * 3;
+        var r = 0.0;
+        var g = 0.0;
+        var b = 0.0;
+        for (var k = 0; k < cnt; k++) {
+          final w = ky.weights[wOff + k];
+          final tBase = (sy0 + k) * rowStride + colBase;
+          r += tmp[tBase] * w;
+          g += tmp[tBase + 1] * w;
+          b += tmp[tBase + 2] * w;
+        }
+        final outBase = outRowBase + colBase;
+        out[outBase] = r.round().clamp(0, 255);
+        out[outBase + 1] = g.round().clamp(0, 255);
+        out[outBase + 2] = b.round().clamp(0, 255);
+      }
+    }
+
+    return out;
   }
 
   static Uint8List _extractRgbBytes(img.Image image) {
