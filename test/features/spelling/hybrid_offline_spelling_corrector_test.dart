@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nhandienchuviettay/features/spelling/data/hybrid_offline_spelling_corrector.dart';
 import 'package:nhandienchuviettay/features/spelling/data/vietnamese_spelling_corrector.dart';
@@ -67,5 +69,19 @@ void main() {
     final res = await hybrid.suggest(text);
     expect(res.length, 1);
     expect(text.substring(res.single.start, res.single.end), 'hocj');
+  });
+
+  test('Times out stalled AI check and falls back to rule corrector', () async {
+    const text = 'Em là học xinh.';
+    final neverCompletes = Completer<List<SpellingSuggestion>>();
+    final hybrid = HybridOfflineSpellingCorrector.withCustomAi(
+      ruleCorrector: const VietnameseSpellingCorrector(),
+      aiTimeout: const Duration(milliseconds: 30),
+      aiSuggest: (_, {maxIterations}) => neverCompletes.future,
+    );
+
+    final res = await hybrid.suggest(text);
+    expect(hybrid.isAiAvailable, isFalse);
+    expect(res.single.replacement, 'học sinh');
   });
 }

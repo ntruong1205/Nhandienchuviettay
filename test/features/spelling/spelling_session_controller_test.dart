@@ -135,6 +135,48 @@ void main() {
     expect(controller.suggestions, isEmpty);
     expect(controller.notice, 'Không kiểm tra được chính tả. Hãy thử lại.');
   });
+
+  test('Clears isChecking immediately when onTextChanged or applySuggestion supersedes in-flight check', () async {
+    final pending = Completer<List<SpellingSuggestion>>();
+    final controller = SpellingSessionController(
+      corrector: _CallbackCorrector((_) => pending.future),
+      debounce: const Duration(seconds: 5),
+    );
+    addTearDown(controller.dispose);
+
+    unawaited(controller.checkNow('Tôi đi hocj.'));
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.isChecking, isTrue);
+
+    controller.onTextChanged('Tôi đi học.');
+    expect(controller.isChecking, isFalse);
+
+    // Applying a suggestion while a new check is in flight also clears isChecking
+    final pending2 = Completer<List<SpellingSuggestion>>();
+    var call2 = 0;
+    final controller2 = SpellingSessionController(
+      corrector: _CallbackCorrector((_) {
+        call2++;
+        if (call2 == 1) {
+          return Future.value(const [
+            SpellingSuggestion(start: 6, end: 14, replacement: 'học sinh'),
+          ]);
+        }
+        return pending2.future;
+      }),
+      debounce: const Duration(seconds: 5),
+    );
+    addTearDown(controller2.dispose);
+
+    await controller2.checkNow('Em là học xinh.');
+    final s = controller2.suggestions.single;
+    unawaited(controller2.checkNow('Em là học xinh.'));
+    await Future<void>.delayed(Duration.zero);
+    expect(controller2.isChecking, isTrue);
+
+    controller2.applySuggestion(s, 'Em là học xinh.');
+    expect(controller2.isChecking, isFalse);
+  });
 }
 
 final class _CallbackCorrector implements SpellingCorrector {
