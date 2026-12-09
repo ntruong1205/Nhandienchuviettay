@@ -28,5 +28,5 @@ Quét hoặc chụp → Ảnh chụp → Tiền xử lý và tách dòng → DBN
 ## Mở rộng và đánh giá
 
 - Ưu tiên thử ảnh nét đậm, có ánh sáng đều, góc chụp thẳng. Thu thập thêm ảnh thiếu sáng, ảnh nghiêng và nhiều kiểu nét để biết trường hợp nào cần chụp lại. [Yêu cầu chất lượng ảnh của ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2/android)
-- Bộ đo OCR: `tools/benchmark_ocr.py` tính CER/WER theo nhóm điều kiện trên bộ tổng hợp `datasets/ocr_eval/synthetic_vi/`. Số liệu này chỉ là proxy, không thay cho CER chữ viết tay thật. Quy trình đo trên điện thoại: [hướng dẫn bàn giao](../docs/ocr-improvement/ban-giao-test-may-that.md).
+- Bộ đo OCR: `tools/benchmark_ocr.py` tính CER/WER theo nhóm điều kiện trên bộ tổng hợp `datasets/ocr_eval/synthetic_vi/`. Thư mục này được git bỏ qua và sinh lại bằng `python tools/make_vi_coverage_set.py --font-dir C:\Windows\Fonts --seed 7`. Số liệu này chỉ là proxy, không thay cho CER chữ viết tay thật. Quy trình đo trên điện thoại: [hướng dẫn bàn giao](../docs/ocr-improvement/ban-giao-test-may-that.md).
 - Bổ sung quy tắc hoặc cách xếp hạng ứng viên dựa trên các tiếng lân cận. Đo cả gợi ý đúng và gợi ý sai, đặc biệt với câu đã đúng và tên riêng.

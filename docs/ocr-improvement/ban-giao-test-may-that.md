@@ -4,7 +4,7 @@
 
 Tài liệu này dành cho người có điện thoại Android thật để đo OCR-07. Mọi số liệu đo trước đó (xem [ket-qua.md](ket-qua.md)) đều là chữ in tổng hợp hoặc ba ảnh chữ in trên máy ảo. Không có số liệu nào đo trên chữ viết tay thật trên điện thoại.
 
-Nhánh: `feat/ocr-07-cai-thien-nhan-dien`. Commit mới nhất được ghi trong [nhật ký bàn giao](../../coordination/handoffs/HANDOVER.md), mục Công việc chung.
+Nhánh: `feat/ocr-07-cai-thien-nhan-dien`. Phạm vi commit OCR-07 xem bằng `git log f605e41..HEAD` (commit gốc của nhánh là `f605e41`). Dòng bàn giao tương ứng nằm trong [nhật ký bàn giao](../../coordination/handoffs/HANDOVER.md), mục Công việc chung, và ghi cùng cách xác định phạm vi này.
 
 ## Tóm tắt những gì cần biết trước khi đo
 
@@ -12,7 +12,8 @@ Nhánh: `feat/ocr-07-cai-thien-nhan-dien`. Commit mới nhất được ghi tron
 - **Không cần thử `OCR_DESKEW` và `OCR_BEAM_WIDTH`.** Cả hai không qua cổng đo và không có tác dụng trong ứng dụng: chống nghiêng chưa được port sang Dart, còn beam search chưa được nối vào runtime. Đặt hai cờ này không thay đổi kết quả trên điện thoại.
 - **Kết quả đo trên bộ tổng hợp:** cắt dòng giảm CER nhóm dòng dài từ 47.54% xuống 24.11% (8 ảnh) và giữ nguyên nhóm paired 1.89% (144 ảnh). Đây là bằng chứng duy nhất, và nó không đo trên chữ viết tay. Quyết định bật mặc định chưa được kiểm chứng trên điện thoại.
 - **Điểm yếu đã biết:** decoder đôi khi dừng sớm (`<eos>`). Ví dụ ảnh `clear` đọc thành "...và ô" và mất "đi học sớm.". Nguyên nhân chưa xác định. Lỗi này xuất hiện cả trên desktop lẫn máy ảo, nên không phải lỗi của Dart.
-- **Rủi ro khởi động nguội:** mỗi phiên ONNX (det, enc, dec) có thời gian chờ 20 giây. Nếu vượt, ứng dụng chuyển sang ML Kit và **không báo lỗi cho người dùng**. Dấu hiệu duy nhất là dòng log `[VietOcr] Falling back due to error`. Xem mục (e).
+- **Rủi ro thời gian chờ (hai mức):** mỗi phiên ONNX (det, enc, dec) được tạo với thời gian chờ 20 giây, và mỗi lần suy luận (encoder, từng bước decoder) có thời gian chờ 15 giây. Bất kỳ lỗi nào, kể cả quá giờ, đều khiến ứng dụng chuyển sang ML Kit mà **không báo lỗi cho người dùng**. Vì vậy một lần chuyển sang ML Kit có thể đến từ suy luận, không chỉ từ khởi tạo phiên. Dấu hiệu duy nhất là dòng log `[VietOcr] Falling back due to error`. Cách phân biệt hai nguyên nhân: xem mục (e).
+- **Bản release in dòng `[VietOcrMetrics]`:** từ commit `e9ebcf5`, bản release cũng in dòng này (thời gian, số đếm, cờ `fallback`, và `err=` khi có lỗi). `err=` có thể chứa đường dẫn ảnh cục bộ. Dòng này không chứa văn bản nhận dạng. Điều này chấp nhận được trong giai đoạn đo, nhưng cần xem lại trước khi phát hành công khai.
 - **Chi phí đã biết:** ba ảnh fixture trong `test/fixtures/ocr/` (khoảng 129 KB) được khai báo là asset, nên có trong mọi bản build, kể cả bản release.
 
 ## (a) Chuẩn bị
@@ -36,12 +37,18 @@ Nhánh: `feat/ocr-07-cai-thien-nhan-dien`. Commit mới nhất được ghi tron
    # Cấu hình C (tùy chọn): ngưỡng 12
    flutter run --dart-define=OCR_MAX_LINE_ASPECT=12
    ```
-   Để đo bản release trên điện thoại (dòng `[VietOcrMetrics]` vẫn in ra ở bản này):
+   **Cảnh báo về build (đã kiểm tra trên máy này):** `flutter build apk --release --split-per-abi` và `flutter build apk --debug --split-per-abi` **đều lỗi** với thông báo Android Gradle Plugin 9.1.0 thấp hơn 9.1.1 mà Flutter 3.50.1 yêu cầu (khai báo ở `android/settings.gradle.kts`). Trạng thái: **build lỗi (AGP 9.1.0 < 9.1.1), chưa có APK chính thức.** Lỗi có sẵn trên nhánh, `android/` không đổi.
+
+   Chỉ để chẩn đoán, không phải cách sửa: thêm `--android-skip-build-dependency-validation` thì build được ba ABI (debug và release). APK release này ký bằng khóa debug, nên chỉ dùng để thử nghiệm.
    ```bash
-   flutter build apk --release --split-per-abi --dart-define=OCR_MAX_LINE_ASPECT=16
+   flutter build apk --release --split-per-abi --android-skip-build-dependency-validation --dart-define=OCR_MAX_LINE_ASPECT=16
    adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
    ```
-   Bản release không chạy qua `flutter run` nên không hot reload. Dùng nó để đo khởi động nguội giống người dùng thật.
+   Đường cài thường dùng trên điện thoại là `flutter run` hoặc `flutter install` khi điện thoại nối USB. **Chưa kiểm chứng** trên toolchain này. `flutter run` đi qua cùng bước Gradle nên có thể gặp cùng lỗi AGP. Nếu gặp, dùng cách chẩn đoán ở trên hoặc chờ nhóm quyết định nâng AGP hay ghim phiên bản Flutter.
+
+   Nhóm cần quyết định: nâng AGP lên ít nhất 9.1.1, hoặc ghim phiên bản Flutter phù hợp. Cho đến khi đó, không coi việc build bằng cờ bỏ kiểm tra là bản chính thức đã kiểm thử.
+
+   Bản release không hot reload. Dùng nó để đo khởi động nguội giống người dùng thật.
 
 3. **Ghi thiết bị.** Điền bảng thiết bị ở mục (f) trước khi đo.
 
@@ -55,7 +62,7 @@ Mỗi ảnh được chụp một lần và dùng cho cả hai cấu hình. Ch�
 | `long_line` | Hai câu nối liền thành một dòng, từ 90 ký tự trở lên (dùng các câu trong `phieu-viet-tay.md`) | 3 |
 | `dim` | Thiếu sáng, không dùng đèn flash | 3 |
 | `grid` | Viết trên vở ô ly, chụp cả đường kẻ ô | 3 |
-| `accented_caps` | Chữ hoa có dấu, ví dụ dòng 25 đến 29 của `phieu-viet-tay.md` | 3 |
+| `accented_caps` | Chữ hoa có dấu, ví dụ các câu ở mục 25-29 của `phieu-viet-tay.md` | 3 |
 
 Bảng ghi kết quả theo từng ảnh:
 
@@ -85,7 +92,7 @@ Cách đọc: với ít ảnh, chênh lệch dưới khoảng 2 điểm % chưa 
 
 1. **Viết tay phiếu.** Viết theo `phieu-viet-tay.md`, mục 1 (37 dòng). Viết đúng từng chữ, giữ dấu thanh, đúng thứ tự như trong phiếu.
 2. **Chụp và lưu ảnh** vào `datasets/ocr_eval/images/`. Ảnh chữ viết tay có thể chứa thông tin cá nhân. Thư mục này **chưa có trong `.gitignore`**, nên đừng `git add` nó. Thêm vào `.gitignore` trước khi chụp, hoặc chỉ commit `manifest.json` mà không commit ảnh.
-3. **Tạo `datasets/ocr_eval/manifest.json`** theo `datasets/ocr_eval/manifest.example.json`. Mỗi mục có `id`, `image` (đường dẫn tương đối với file manifest), `ground_truth` (đúng từng ký tự như đã viết), `condition` và `writer`. Dùng các nhãn `clear`, `tilt`, `dim`, `grid`, `long_line`. Benchmark nhóm theo chuỗi nguyên văn của nhãn, nên viết đúng chính tả nhãn. File mẫu dùng `dim_angled` là ví dụ, không bắt buộc.
+3. **Tạo `datasets/ocr_eval/manifest.json`** theo `datasets/ocr_eval/manifest.example.json`. Mỗi mục có `id`, `image` (đường dẫn tương đối với file manifest), `ground_truth` (đúng từng ký tự như đã viết), `condition` và `writer`. Dùng các nhãn `clear`, `tilt`, `dim`, `grid`, `long_line` và `accented_caps` (cho các câu chữ hoa có dấu ở mục 25-29 của phiếu). Benchmark nhóm theo chuỗi nguyên văn của nhãn, nên viết đúng chính tả nhãn. File mẫu dùng `dim_angled` là ví dụ, không bắt buộc.
 4. **Chạy benchmark** từ thư mục gốc repo, hai lần để có cả hai cấu hình:
    ```bash
    python tools/benchmark_ocr.py --manifest datasets/ocr_eval/manifest.json --out-dir out/real --tag real --warmup 1 --runs 1 --max-line-aspect 16 --save-overlays
@@ -111,7 +118,7 @@ Với mỗi ca dưới đây, chụp, đọc kết quả app trên màn hình, g
 
 ## (e) Đo khởi động nguội và ML Kit dự phòng
 
-Mỗi phiên ONNX (det, enc, dec) được tạo lần đầu khi cần, và có thời gian chờ 20 giây. Lần chụp đầu tiên sau khi mở app bao gồm thời gian nạp phiên.
+Mỗi phiên ONNX (det, enc, dec) được tạo lần đầu khi cần, với thời gian chờ 20 giây. Mỗi lần suy luận (encoder, từng bước decoder) có thời gian chờ 15 giây (`inferenceTimeout` trong `vietocr_onnx_engine.dart`). Lần chụp đầu tiên sau khi mở app bao gồm thời gian nạp phiên.
 
 1. **Đo khởi động nguội:**
    - Đóng hẳn app. Trên điện thoại, vuốt app ra khỏi danh sách gần đây, hoặc chạy `adb shell am force-stop com.ntruong1205.nhandienchuviettay`.
@@ -122,8 +129,13 @@ Mỗi phiên ONNX (det, enc, dec) được tạo lần đầu khi cần, và có
    ```bash
    adb logcat | findstr "VietOcr"
    ```
-   Nếu thấy `[VietOcr] Falling back due to error`, kết quả lần đó là của ML Kit, không phải của VietOCR. Ghi thời điểm, ảnh và nội dung lỗi (dòng ngay sau đó có `err=` hoặc stack trace). Không tin số CER của lần đó để so sánh.
-3. **Ngưỡng cần báo lại ngay:** lần khởi động nguội trên 20 giây, hoặc bất kỳ lần `fallback=true` nào.
+   Nếu thấy `[VietOcr] Falling back due to error`, kết quả lần đó là của ML Kit, không phải của VietOCR. Ghi thời điểm, ảnh và nội dung lỗi. Không tin số CER của lần đó để so sánh.
+3. **Phân biệt nguyên nhân chuyển ML Kit:** đọc dòng ngay sau `[VietOcr] Falling back due to error:`.
+   - `TimeoutException after 0:00:20.000000` nghĩa là quá giờ khi tạo phiên (khởi tạo nguội).
+   - `TimeoutException after 0:00:15.000000` nghĩa là quá giờ khi suy luận (encoder hoặc một bước decoder). Lỗi này xảy ra giữa chừng, không phải lúc khởi động.
+   - Lỗi khác (ví dụ thiếu file model, lỗi đọc ảnh) ghi thông báo lỗi tương ứng.
+   Dòng `[VietOcrMetrics]` cùng lần đó có `fallback=true` và `err=<thông báo lỗi>`, nên có thể đối chiếu bằng chính dòng đó.
+4. **Ngưỡng cần báo lại ngay:** bất kỳ lần `fallback=true` nào, kèm `TimeoutException` (15 s hoặc 20 s), hoặc lần khởi động nguội vượt 20 giây.
 
 ## (f) Mẫu ghi kết quả và thiết bị
 
@@ -147,3 +159,4 @@ Mỗi phiên ONNX (det, enc, dec) được tạo lần đầu khi cần, và có
 - Người đo điền các bảng trên và tạo dòng HANDOVER mới khi có kết quả. Số liệu của phần này chưa có trong repo.
 - Nếu cấu hình 16 làm xấu đi ít nhất một nhóm ca rõ rệt, đặt mặc định về 0 trong một thay đổi riêng và ghi lý do.
 - Thêm `datasets/ocr_eval/images/` vào `.gitignore` trước khi chụp ảnh thật.
+- Nhóm quyết định cách xử lý lỗi build AGP (xem mục (a)) trước khi phát hành.
