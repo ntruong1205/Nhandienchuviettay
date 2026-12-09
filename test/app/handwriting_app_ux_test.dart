@@ -117,6 +117,8 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Văn bản đang sửa.');
       await tester.tap(find.text('Chụp ảnh chữ viết tay'));
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+      await tester.pumpAndSettle();
 
       expect(
         find.text('Chưa thấy chữ trong ảnh. Hãy chụp rõ hơn.'),
@@ -206,8 +208,11 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+      // Chờ hết hoạt ảnh đóng bảng; không dùng pumpAndSettle vì đang có vòng quay kiểm tra.
       await tester.pump();
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
 
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
@@ -248,7 +253,10 @@ void main() {
 
     // Start OCR scan (now _ocrBusy == true)
     await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
     final applyBtn = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Áp dụng'),

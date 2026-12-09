@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../features/live_ocr/domain/live_camera_source.dart';
+import '../features/live_ocr/presentation/live_scan_page.dart';
 import '../features/recognition/domain/photo_text_recognizer.dart';
 import '../features/spelling/application/spelling_session_controller.dart';
 import '../features/spelling/data/hybrid_offline_spelling_corrector.dart';
@@ -8,6 +10,7 @@ import '../features/spelling/domain/spelling_corrector.dart';
 import 'spelling_text_editing_controller.dart';
 import 'theme/app_theme.dart';
 import 'widgets/active_suggestion_bar.dart';
+import 'widgets/capture_mode_sheet.dart';
 import 'widgets/notice_banner.dart';
 import 'widgets/original_ocr_card.dart';
 import 'widgets/scan_action_card.dart';
@@ -47,12 +50,16 @@ class HandwritingOcrPage extends StatefulWidget {
     required this.photos,
     required this.recognizer,
     required this.corrector,
+    this.liveCameraFactory,
     super.key,
   });
 
   final PhotoSource photos;
   final PhotoTextRecognizer recognizer;
   final SpellingCorrector corrector;
+
+  /// Nguồn camera của màn quét trực tiếp; để null thì dùng camera thật. Chỉ dùng cho test.
+  final LiveCameraSource Function()? liveCameraFactory;
 
   @override
   State<HandwritingOcrPage> createState() => _HandwritingOcrPageState();
@@ -178,13 +185,7 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
         return;
       }
 
-      _session.reset();
-      _text.text = text;
-      setState(() {
-        _original = text;
-        _ocrBusy = false;
-      });
-      await _session.checkNow(text);
+      await _applyRecognizedText(text);
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -197,6 +198,44 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
         setState(() => _ocrBusy = false);
       }
     }
+  }
+
+  /// Nút camera: người dùng chọn chụp ảnh hoặc quét trực tiếp, rồi chạy đúng cách đó.
+  /// Không mở bảng chọn khi đang có một lần OCR.
+  Future<void> _chooseCapture() async {
+    if (_ocrBusy) return;
+    final mode = await showCaptureModeSheet(context);
+    if (!mounted || mode == null) return;
+    switch (mode) {
+      case CaptureMode.capture:
+        await _readPhoto(widget.photos.takePhoto);
+      case CaptureMode.live:
+        await _readLive();
+    }
+  }
+
+  /// Quét trực tiếp: văn bản người dùng chọn ở màn quét đi vào cùng luồng sửa chính tả như ảnh chụp.
+  Future<void> _readLive() async {
+    final text = await showLiveScanPage(
+      context,
+      recognizer: widget.recognizer,
+      cameraFactory: widget.liveCameraFactory,
+    );
+    if (!mounted || text == null || text.trim().isEmpty) return;
+    await _applyRecognizedText(text);
+  }
+
+  /// Phần sau khi có văn bản OCR, dùng chung cho chụp ảnh và quét trực tiếp:
+  /// đặt văn bản vào ô chỉnh sửa, lưu bản OCR gốc rồi kiểm tra chính tả.
+  Future<void> _applyRecognizedText(String text) async {
+    _session.reset();
+    _text.text = text;
+    setState(() {
+      _original = text;
+      _ocrNotice = null;
+      _ocrBusy = false;
+    });
+    await _session.checkNow(text);
   }
 
   void _applySuggestion(SpellingSuggestion suggestion) {
@@ -250,7 +289,7 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
                 ),
               ScanActionCard(
                 busy: _ocrBusy,
-                onScanPressed: () => _readPhoto(widget.photos.takePhoto),
+                onScanPressed: () => _chooseCapture(),
               ),
               const SizedBox(height: 16),
               Row(
@@ -345,9 +384,7 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
                   message: ocrNotice,
                   tone: _ocrNoticeTone,
                   actionLabel: 'Chụp lại',
-                  onAction: _ocrBusy
-                      ? null
-                      : () => _readPhoto(widget.photos.takePhoto),
+                  onAction: _ocrBusy ? null : () => _chooseCapture(),
                 ),
               ] else if (sessionNotice != null) ...[
                 const SizedBox(height: 8),

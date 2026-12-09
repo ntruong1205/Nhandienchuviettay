@@ -1,10 +1,192 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nhandienchuviettay/app/handwriting_app.dart';
+import 'package:nhandienchuviettay/features/live_ocr/domain/live_camera_source.dart';
+import 'package:nhandienchuviettay/features/live_ocr/presentation/live_scan_page.dart';
 import 'package:nhandienchuviettay/features/recognition/domain/photo_text_recognizer.dart';
 import 'package:nhandienchuviettay/features/spelling/data/vietnamese_spelling_corrector.dart';
+import 'package:nhandienchuviettay/features/spelling/domain/spelling_corrector.dart';
 
 void main() {
+  testWidgets(
+    'Camera button opens a chooser with live scan and photo capture',
+    (tester) async {
+      final photos = _CountingPhotoSource('camera.jpg');
+      await tester.pumpWidget(
+        _page(
+          photos: photos,
+          recognizer: _FakeRecognizer('Em là học xinh.'),
+          corrector: const VietnameseSpellingCorrector(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(ListTile, 'Chụp ảnh'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Quét trực tiếp'), findsOneWidget);
+      expect(photos.takeCount, 0);
+    },
+  );
+
+  testWidgets('Choosing "Chụp ảnh" in the chooser takes one photo', (
+    tester,
+  ) async {
+    final photos = _CountingPhotoSource('camera.jpg');
+    final recognizer = _FakeRecognizer('Em là học xinh.');
+    await tester.pumpWidget(
+      _page(
+        photos: photos,
+        recognizer: recognizer,
+        corrector: const VietnameseSpellingCorrector(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+    await tester.pumpAndSettle();
+
+    expect(photos.takeCount, 1);
+    expect(recognizer.imagePaths, ['camera.jpg']);
+    expect(_inputText(tester), 'Em là học xinh.');
+  });
+
+  testWidgets(
+    'Choosing "Quét trực tiếp" opens the live page; "Dùng văn bản này" fills the editor and starts spelling',
+    (tester) async {
+      final photos = _CountingPhotoSource('unused.jpg');
+      final recognizer = _FakeRecognizer('Em là học xinh.');
+      final corrector = _RecordingCorrector();
+      final cameras = <_FakeLiveCamera>[];
+      await tester.pumpWidget(
+        _page(
+          photos: photos,
+          recognizer: recognizer,
+          corrector: corrector,
+          liveCameraFactory: () {
+            final camera = _FakeLiveCamera();
+            cameras.add(camera);
+            return camera;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Quét trực tiếp'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LiveScanPage), findsOneWidget);
+      expect(photos.takeCount, 0);
+
+      await _pushStill(tester, cameras.single, 100, 4);
+      expect(_recognizedText('Em là học xinh.'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Dùng văn bản này'));
+      await _flush(tester);
+
+      expect(find.byType(LiveScanPage), findsNothing);
+      expect(_inputText(tester), 'Em là học xinh.');
+      expect(corrector.inputs, contains('Em là học xinh.'));
+      expect(find.text('học xinh → học sinh'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Dismissing the chooser without a choice does nothing', (
+    tester,
+  ) async {
+    final photos = _CountingPhotoSource('camera.jpg');
+    final recognizer = _FakeRecognizer('Em là học xinh.');
+    await tester.pumpWidget(
+      _page(
+        photos: photos,
+        recognizer: recognizer,
+        corrector: const VietnameseSpellingCorrector(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+
+    expect(photos.takeCount, 0);
+    expect(recognizer.imagePaths, isEmpty);
+    expect(_inputText(tester), isEmpty);
+    expect(find.byType(ListTile), findsNothing);
+    expect(find.byType(LiveScanPage), findsNothing);
+  });
+
+  testWidgets('The chooser does not open while OCR is busy', (tester) async {
+    final pending = Completer<String>();
+    final photos = _CountingPhotoSource('camera.jpg');
+    await tester.pumpWidget(
+      _page(
+        photos: photos,
+        recognizer: _PendingRecognizer(pending.future),
+        corrector: const VietnameseSpellingCorrector(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+    // Chờ hết hoạt ảnh đóng bảng; không dùng pumpAndSettle vì thanh tiến trình chạy mãi.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // OCR is still pending: the camera button is disabled and no chooser opens.
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Chụp ảnh chữ viết tay'),
+    );
+    expect(button.onPressed, isNull);
+    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+    await tester.pump();
+    expect(find.widgetWithText(ListTile, 'Quét trực tiếp'), findsNothing);
+    expect(photos.takeCount, 1);
+
+    pending.complete('Em là học xinh.');
+    await tester.pumpAndSettle();
+    expect(_inputText(tester), 'Em là học xinh.');
+  });
+
+  testWidgets('The "Chụp lại" retry on a blank OCR result opens the chooser', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _page(
+        photos: _CountingPhotoSource('blank.jpg'),
+        recognizer: _FakeRecognizer('   '),
+        corrector: const VietnameseSpellingCorrector(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Chưa thấy chữ trong ảnh. Hãy chụp rõ hơn.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Chụp lại'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(ListTile, 'Quét trực tiếp'), findsOneWidget);
+  });
+
   testWidgets('Reads a camera photo and preserves the original OCR result', (
     tester,
   ) async {
@@ -18,8 +200,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
-    await tester.pumpAndSettle();
+    await _tapCapture(tester);
 
     expect(recognizer.imagePaths, ['camera.jpg']);
     expect(_inputText(tester), 'Em là học xinh.');
@@ -49,8 +230,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
-    await tester.pumpAndSettle();
+    await _tapCapture(tester);
 
     expect(recognizer.imagePaths, ['recovered.jpg']);
     expect(_inputText(tester), 'Tiếng Việt.');
@@ -68,8 +248,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
-    await tester.pumpAndSettle();
+    await _tapCapture(tester);
 
     expect(
       find.text('Chưa thấy chữ trong ảnh. Hãy chụp rõ hơn.'),
@@ -129,8 +308,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Scan photo 1 and ignore 'học xinh'
-      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
-      await tester.pumpAndSettle();
+      await _tapCapture(tester);
       final controller = tester
           .widget<TextField>(find.byType(TextField))
           .controller!;
@@ -141,8 +319,7 @@ void main() {
       expect(find.text('học xinh → học sinh'), findsNothing);
 
       // Scan photo 2 -> ignore list from photo 1 must be cleared
-      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
-      await tester.pumpAndSettle();
+      await _tapCapture(tester);
       expect(_inputText(tester), 'Bạn là học xinh.');
       expect(find.text('học xinh → học sinh'), findsOneWidget);
     },
@@ -151,6 +328,114 @@ void main() {
 
 String _inputText(WidgetTester tester) {
   return tester.widget<TextField>(find.byType(TextField)).controller!.text;
+}
+
+/// Bấm nút camera rồi chọn "Chụp ảnh" trong bảng chọn.
+Future<void> _tapCapture(WidgetTester tester) async {
+  await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+  await tester.pumpAndSettle();
+}
+
+Widget _page({
+  required PhotoSource photos,
+  required PhotoTextRecognizer recognizer,
+  required SpellingCorrector corrector,
+  LiveCameraSource Function()? liveCameraFactory,
+}) {
+  return MaterialApp(
+    home: HandwritingOcrPage(
+      photos: photos,
+      recognizer: recognizer,
+      corrector: corrector,
+      liveCameraFactory: liveCameraFactory,
+    ),
+  );
+}
+
+/// Nhường một vòng event loop thật rồi dựng lại khung hình (xem live_scan_page_test).
+Future<void> _settle(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  await tester.pump();
+}
+
+Future<void> _flush(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pushStill(
+  WidgetTester tester,
+  _FakeLiveCamera camera,
+  int value,
+  int count,
+) async {
+  for (var i = 0; i < count; i++) {
+    camera.push(value);
+    await _settle(tester);
+  }
+}
+
+Finder _recognizedText(String text) => find.byWidgetPredicate(
+  (widget) => widget is SelectableText && widget.data == text,
+);
+
+final class _CountingPhotoSource implements PhotoSource {
+  _CountingPhotoSource(this.capturedPath);
+
+  final String? capturedPath;
+  int takeCount = 0;
+
+  @override
+  Future<String?> takePhoto() async {
+    takeCount++;
+    return capturedPath;
+  }
+
+  @override
+  Future<String?> recoverPhoto() async => null;
+}
+
+/// Bộ sửa chính tả thật, ghi lại các văn bản được kiểm tra.
+final class _RecordingCorrector implements SpellingCorrector {
+  final List<String> inputs = [];
+  static const _inner = VietnameseSpellingCorrector();
+
+  @override
+  Future<List<SpellingSuggestion>> suggest(String text) {
+    inputs.add(text);
+    return _inner.suggest(text);
+  }
+}
+
+/// Nhận dạng chưa xong cho tới khi [result] hoàn tất.
+final class _PendingRecognizer implements PhotoTextRecognizer {
+  _PendingRecognizer(this.result);
+
+  final Future<String> result;
+
+  @override
+  Future<String> recognize(String imagePath) => result;
+}
+
+/// Camera giả cho màn quét trực tiếp: đẩy khung độ sáng bằng tay.
+final class _FakeLiveCamera implements LiveCameraSource {
+  final StreamController<LumaFrame> _frames =
+      StreamController<LumaFrame>.broadcast();
+
+  @override
+  Stream<LumaFrame> get frames => _frames.stream;
+
+  void push(int value) => _frames.add(
+    LumaFrame(Uint8List.fromList(List<int>.filled(lumaFrameLength, value))),
+  );
+
+  @override
+  Future<String> capture() async => 'live.jpg';
+
+  @override
+  Future<void> dispose() async {}
 }
 
 final class _FakePhotoSource implements PhotoSource {
