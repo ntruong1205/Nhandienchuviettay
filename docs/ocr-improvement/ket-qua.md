@@ -464,9 +464,12 @@ Trên cùng ba ảnh này, máy ảo không kém hơn desktop về CER trên ba 
 
 ## Camera trực tiếp
 
-- Gói `camera` 0.12.2 (kéo theo `camera_android_camerax` 0.7.6+4, `camera_avfoundation` 0.11.1, `camera_platform_interface` 2.15.1, `camera_web` 0.3.6, `stream_transform` 2.1.2). Thêm bằng `flutter pub add camera` (không có cờ `--no-pub`), `pubspec.lock` chỉ thêm dòng.
+- Gói `camera` 0.12.2 (kéo theo `camera_android_camerax` 0.7.6+4, `camera_avfoundation` 0.11.1, `camera_platform_interface` 2.15.1, `camera_web` 0.3.6, `stream_transform` 2.1.2). Thêm bằng `flutter pub add camera`: `dart pub add` không có cờ `--no-pub`. `pubspec.lock` chỉ thêm dòng.
 - Quyền: `android.permission.CAMERA` trong `AndroidManifest.xml`.
-- minSdk: không đổi. `camera_android_camerax` cần minSdk 23; dự án đang dùng `max(flutter.minSdkVersion, 21)`, tức 24 theo mặc định Flutter.
-- Build: `flutter build apk --debug --split-per-abi --android-skip-build-dependency-validation` thành công (exit 0), ra `app-armeabi-v7a-debug.apk`, `app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`. Không sửa Gradle/AGP.
-- Kiểm thử: `flutter test --no-pub` 145 test đạt, gồm 10 widget test màn quét (nguồn camera giả).
-- Chưa kiểm chứng trên điện thoại thật.
+- minSdk: không đổi, vẫn là `max(flutter.minSdkVersion, 21)`. Giá trị 24 được đọc từ mặc định của Flutter SDK (`flutter.minSdkVersion = 24` trong `packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt`), không đo trên máy. `camera_android_camerax` cần minSdk 23, nên yêu cầu được đáp ứng nếu giá trị 24 đúng.
+- Build: `flutter build apk --debug --split-per-abi --android-skip-build-dependency-validation` thành công (exit 0), ra `app-armeabi-v7a-debug.apk`, `app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`. Cờ bỏ qua làm Flutter không chạy `DependencyVersionChecker`, nên các kiểm tra AGP và minSdk không được thực hiện trong lần build này. Không sửa Gradle/AGP.
+- Kiểm thử: `flutter test --no-pub` 159 test đạt, gồm 14 test mới của màn quét (nguồn camera giả) và `CameraLiveSource` (hàm chuyển khung và xoá ảnh chụp).
+- iOS: chưa hỗ trợ. `ios/Runner/Info.plist` chưa có `NSCameraUsageDescription`, nên chưa mở camera trên iOS.
+- Ảnh chụp: plugin ghi mỗi lần chụp vào thư mục cache. Mỗi lần chụp thành công xoá ảnh trước đó (best-effort); ảnh cuối cùng được xoá khi giải phóng nguồn.
+- Hiệu năng (chưa đo): plugin chuyển mọi khung hình sang Dart trước khi bộ giới hạn 6 khung/giây bỏ bớt, nên có thể giật trên máy thật.
+- Chưa kiểm chứng trên điện thoại thật: chất lượng ảnh chụp, thời gian dừng và bật lại luồng khi chụp, độ trễ quét và nóng máy.

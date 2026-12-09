@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-// Project-wide Flutter material-package deprecation, also reported in the other tests; suppressed here so the analyze baseline stays 16.
+// Lỗi đang báo là deprecation của 'package:flutter/material.dart' (cùng kết quả với các file lib, nằm trong cơ sở 16 cảnh báo của analyze).
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,14 +10,30 @@ import 'package:nhandienchuviettay/features/live_ocr/presentation/live_scan_page
 import 'package:nhandienchuviettay/features/recognition/domain/photo_text_recognizer.dart';
 
 /// Nguồn camera giả: đẩy khung độ sáng thủ công, đếm chụp và giải phóng.
-class FakeLiveCamera implements LiveCameraSource {
+///
+/// [openPending] giữ việc mở camera chưa xong cho tới khi test gọi [completeOpen] hoặc [failOpen].
+/// [disposeGate] nếu có thì [dispose] chờ nó (dùng để giả lập giải phóng không bao giờ xong).
+class FakeLiveCamera implements LiveCameraSource, LiveCameraOpening {
+  FakeLiveCamera({bool openPending = false}) {
+    if (!openPending) _opened.complete();
+  }
+
   final StreamController<LumaFrame> _frames =
       StreamController<LumaFrame>.broadcast();
+  final Completer<void> _opened = Completer<void>();
+  Completer<void>? disposeGate;
   int captureCount = 0;
   int disposeCount = 0;
 
   @override
   Stream<LumaFrame> get frames => _frames.stream;
+
+  @override
+  Future<void> get opened => _opened.future;
+
+  void completeOpen() => _opened.complete();
+
+  void failOpen(Object error) => _opened.completeError(error);
 
   void push(int value) => _frames.add(
     LumaFrame(Uint8List.fromList(List<int>.filled(lumaFrameLength, value))),
@@ -34,6 +50,8 @@ class FakeLiveCamera implements LiveCameraSource {
   @override
   Future<void> dispose() async {
     disposeCount++;
+    final gate = disposeGate;
+    if (gate != null) await gate.future;
   }
 }
 
@@ -50,7 +68,12 @@ class FakeRecognizer implements PhotoTextRecognizer {
 }
 
 /// Nhường một vòng event loop thật (không hẹn giờ), rồi dựng lại khung hình.
-/// Chuỗi giải phóng camera chạy qua vòng event loop thật, `pump()` thường không đủ.
+///
+/// Lý do: `StreamSubscription.cancel()` không có tác vụ nào để chờ thì trả về
+/// `Future._nullFuture`, một future dùng chung đã hoàn tất tạo ngoài vùng FakeAsync của test.
+/// Callback gắn vào nó được xếp vào hàng đợi microtask gốc, và `tester.pump()` không chạy hàng
+/// đợi đó (đã kiểm chứng: `pump(Duration(seconds: 1))` vẫn chưa giải phóng camera). Đây là
+/// tác dụng của harness, không phải thứ tự phụ thuộc trong app, app chạy trên event loop thật.
 Future<void> settle(WidgetTester tester) async {
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   await tester.pump();
@@ -73,6 +96,9 @@ Future<void> pushStill(
     await settle(tester);
   }
 }
+
+const String permissionMessage =
+    'Chưa cấp quyền camera. Hãy cấp quyền trong Cài đặt rồi thử lại.';
 
 void main() {
   late FakeRecognizer recognizer;
@@ -169,19 +195,37 @@ void main() {
   );
 
   testWidgets(
-    '(d) thiếu quyền camera: hiện thông báo và nút quay lại, không ném lỗi',
+    '(c) camera không hoàn tất giải phóng vẫn không chặn việc đóng màn',
+    (tester) async {
+      recognizer.respond = (_) async => 'Em đi học';
+      factory = () {
+        final camera = FakeLiveCamera()..disposeGate = Completer<void>();
+        cameras.add(camera);
+        return camera;
+      };
+      await openPage(tester);
+      await pushStill(tester, cameras.single, 100, 4);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Dùng văn bản này'));
+      await flush(tester);
+
+      expect(results, ['Em đi học']);
+      expect(find.text('Mở'), findsOneWidget);
+      expect(cameras.single.disposeCount, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '(d) thiếu quyền camera: hiện thông báo, nút quay lại và nút thử lại',
     (tester) async {
       factory = () => throw const LiveCameraUnavailable(
         LiveCameraUnavailableKind.permissionDenied,
       );
       await openPage(tester);
 
-      expect(
-        find.text(
-          'Chưa cấp quyền camera. Hãy cấp quyền trong Cài đặt rồi thử lại.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text(permissionMessage), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Thử lại'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Quay lại'));
@@ -206,26 +250,20 @@ void main() {
     },
   );
 
-  testWidgets(
-    '(d) luồng camera báo thiếu quyền sau khi mở: hiện thông báo, không có nút thử lại',
-    (tester) async {
-      await openPage(tester);
+  testWidgets('(d) luồng camera báo thiếu quyền sau khi mở: hiện thông báo', (
+    tester,
+  ) async {
+    await openPage(tester);
 
-      cameras.single.pushError(
-        const LiveCameraUnavailable(LiveCameraUnavailableKind.permissionDenied),
-      );
-      await settle(tester);
+    cameras.single.pushError(
+      const LiveCameraUnavailable(LiveCameraUnavailableKind.permissionDenied),
+    );
+    await settle(tester);
 
-      expect(
-        find.text(
-          'Chưa cấp quyền camera. Hãy cấp quyền trong Cài đặt rồi thử lại.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.widgetWithText(FilledButton, 'Thử lại'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(find.text(permissionMessage), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Thử lại'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     '(d) luồng camera lỗi chung: "Thử lại" giải phóng camera cũ và tạo camera mới',
@@ -248,6 +286,54 @@ void main() {
   );
 
   testWidgets(
+    '(d) factory ném lỗi chung: hiện thông báo lỗi chung, "Thử lại" dựng camera mới đúng một lần',
+    (tester) async {
+      var calls = 0;
+      factory = () {
+        calls++;
+        if (calls == 1) throw StateError('không mở được camera');
+        final camera = FakeLiveCamera();
+        cameras.add(camera);
+        return camera;
+      };
+      await openPage(tester);
+
+      expect(find.text('Camera gặp lỗi, chưa quét được.'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Thử lại'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Thử lại'));
+      await flush(tester);
+
+      expect(calls, 2);
+      expect(cameras, hasLength(1));
+      expect(find.text('Giữ yên máy để quét'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('(d) bấm "Thử lại" hai lần liên tiếp chỉ dựng một camera mới', (
+    tester,
+  ) async {
+    var calls = 0;
+    factory = () {
+      calls++;
+      if (calls == 1) throw StateError('không mở được camera');
+      final camera = FakeLiveCamera();
+      cameras.add(camera);
+      return camera;
+    };
+    await openPage(tester);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Thử lại'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Thử lại'));
+    await flush(tester);
+
+    expect(calls, 2);
+    expect(cameras, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
     '(e) rời màn bằng nút quay lại: dispose nguồn camera đúng một lần',
     (tester) async {
       await openPage(tester);
@@ -263,7 +349,7 @@ void main() {
   );
 
   testWidgets(
-    '(f) app xuống nền thì giải phóng camera, quay lại thì dựng camera mới',
+    '(f) app xuống nền (paused) thì giải phóng camera, resumed thì dựng camera mới',
     (tester) async {
       await openPage(tester);
 
@@ -277,6 +363,81 @@ void main() {
       expect(cameras.last.disposeCount, 0);
       expect(find.text('Giữ yên máy để quét'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '(f) inactive (hộp thoại quyền, lớp phủ hệ thống) không làm gì với camera',
+    (tester) async {
+      await openPage(tester);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await settle(tester);
+
+      expect(cameras, hasLength(1));
+      expect(cameras.single.disposeCount, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '(f) paused khi đang mở camera, rồi lỗi quyền đến: hiện thông báo, resumed không dựng lại, "Thử lại" dựng đúng một lần',
+    (tester) async {
+      factory = () {
+        final camera = FakeLiveCamera(openPending: true);
+        cameras.add(camera);
+        return camera;
+      };
+      await openPage(tester);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await settle(tester);
+      expect(cameras.single.disposeCount, 1);
+
+      cameras.single.failOpen(
+        const LiveCameraUnavailable(LiveCameraUnavailableKind.permissionDenied),
+      );
+      // Khi app đang paused, framework không lên lịch khung hình (framesEnabled = false),
+      // nên thông báo chỉ được dựng sau resumed. Trạng thái lỗi đã được ghi ngay khi mở thất bại.
+      await settle(tester);
+      expect(cameras, hasLength(1));
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(cameras, hasLength(1), reason: 'không tự mở lại sau lỗi quyền');
+      expect(find.text(permissionMessage), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Thử lại'));
+      await flush(tester);
+      expect(cameras, hasLength(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '(f) lỗi quyền đồng bộ rồi paused và resumed: không tự mở lại, vẫn hiện thông báo',
+    (tester) async {
+      var calls = 0;
+      factory = () {
+        calls++;
+        if (calls == 1) {
+          throw const LiveCameraUnavailable(
+            LiveCameraUnavailableKind.permissionDenied,
+          );
+        }
+        final camera = FakeLiveCamera();
+        cameras.add(camera);
+        return camera;
+      };
+      await openPage(tester);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await settle(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+
+      expect(calls, 1);
+      expect(find.text(permissionMessage), findsOneWidget);
     },
   );
 
@@ -303,6 +464,39 @@ void main() {
 
       expect(find.text('Không đọc được lần này'), findsOneWidget);
       expect(recognizedText('Em đi học'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '(h) đang ở trạng thái tạm dừng, chạm vào khung xem trước gọi resume(): quét lại',
+    (tester) async {
+      var now = DateTime(2026, 12, 9, 9);
+      recognizer.respond = (_) async => 'Em đi học';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LiveScanPage(
+            recognizer: recognizer,
+            cameraFactory: factory,
+            now: () => now,
+          ),
+        ),
+      );
+      await pushStill(tester, cameras.single, 100, 4);
+      expect(recognizer.paths, hasLength(1));
+
+      now = now.add(const Duration(seconds: 31));
+      cameras.single.push(100);
+      await settle(tester);
+      expect(find.text('Đã tạm dừng, chạm để quét tiếp'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('live-preview')));
+      await settle(tester);
+      expect(find.text('Đã tạm dừng, chạm để quét tiếp'), findsNothing);
+
+      cameras.single.push(100);
+      await settle(tester);
+      expect(recognizer.paths, hasLength(2));
       expect(tester.takeException(), isNull);
     },
   );

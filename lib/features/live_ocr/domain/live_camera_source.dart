@@ -26,6 +26,12 @@ final class LiveCameraUnavailable implements Exception {
   String toString() => 'LiveCameraUnavailable($kind)';
 }
 
+/// Nguồn có bước mở camera riêng. [opened] hoàn tất khi camera sẵn sàng, hoặc báo lỗi
+/// (thường là [LiveCameraUnavailable]) kể cả khi nguồn đã được giải phóng trước đó.
+abstract interface class LiveCameraOpening {
+  Future<void> get opened;
+}
+
 /// Nguồn ảnh trực tiếp: phát khung độ sáng và chụp ảnh tĩnh khi cần.
 abstract interface class LiveCameraSource {
   /// Phát tối đa khoảng 6 khung hình mỗi giây.

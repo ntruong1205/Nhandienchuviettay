@@ -1,6 +1,6 @@
 import 'dart:async';
 
-// Project-wide Flutter material-package deprecation; suppressed here so the analyze baseline stays 16.
+// Lỗi đang báo là deprecation của 'package:flutter/material.dart' (cùng kết quả với các file lib, nằm trong cơ sở 16 cảnh báo của analyze).
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
@@ -57,6 +57,7 @@ final class _LiveScanPageState extends State<LiveScanPage>
   Future<void> _releasing = Future<void>.value();
   bool _paused = false;
   bool _closing = false;
+  bool _reopening = false;
   bool _closed = false;
 
   @override
@@ -76,20 +77,29 @@ final class _LiveScanPageState extends State<LiveScanPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _paused = false;
-      if (_controller == null || _cameraFailure != null) {
-        unawaited(_reopen());
-      }
-      return;
-    }
-    // inactive và hidden cũng giải phóng: hộp thoại quyền camera làm app inactive.
-    _paused = true;
-    if (_controller != null) {
-      unawaited(_release());
-      if (mounted) setState(() {});
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _paused = false;
+        // Lỗi quyền hoặc không có camera không tự mở lại: chỉ "Thử lại" mới dựng camera.
+        if (!_hasPermanentFailure &&
+            (_controller == null || _cameraFailure != null)) {
+          unawaited(_reopen());
+        }
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _paused = true;
+        if (_controller != null) {
+          unawaited(_release());
+          if (mounted) setState(() {});
+        }
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        // inactive xảy ra khi có hộp thoại quyền hoặc lớp phủ hệ thống: không giải phóng camera.
+        break;
     }
   }
+
+  bool get _hasPermanentFailure => _cameraFailure is LiveCameraUnavailable;
 
   void _openCamera() {
     if (_closed || _closing || _paused || _controller != null) return;
@@ -103,6 +113,7 @@ final class _LiveScanPageState extends State<LiveScanPage>
       return;
     }
     _camera = camera;
+    _watchOpening(camera);
     final controller = LiveOcrController(
       camera: _ObservedCamera(
         camera,
@@ -129,10 +140,39 @@ final class _LiveScanPageState extends State<LiveScanPage>
     return _releasing;
   }
 
+  /// Dựng lại camera. Bỏ qua nếu đã có camera đang chạy (lần bấm thứ hai khi
+  /// khung hình chưa đổi) hoặc đang có lần dựng lại khác; nếu không sẽ giải phóng camera vừa mở.
   Future<void> _reopen() async {
-    await _release();
-    if (!mounted || _closed || _paused) return;
-    setState(_openCamera);
+    if (_reopening || (_controller != null && _cameraFailure == null)) return;
+    _reopening = true;
+    try {
+      await _release();
+      if (!mounted || _closed || _paused) return;
+      setState(_openCamera);
+    } finally {
+      _reopening = false;
+    }
+  }
+
+  /// Theo dõi việc mở camera, kể cả khi đã giải phóng trong lúc đang mở (ví dụ app xuống nền rồi quyền bị từ chối).
+  void _watchOpening(LiveCameraSource camera) {
+    // Dart không thăng cấp kiểu sang giao của hai interface, nên bắt bằng pattern để có LiveCameraOpening.
+    if (camera case final LiveCameraOpening opening) {
+      unawaited(
+        opening.opened.then<void>(
+          (_) {},
+          onError: (Object error) => _onCameraOpenFailed(camera, error),
+        ),
+      );
+    }
+  }
+
+  void _onCameraOpenFailed(LiveCameraSource camera, Object error) {
+    if (_closed || _closing || !mounted) return;
+    // Lỗi của camera đã được thay bằng camera mới thì bỏ qua.
+    final current = _camera;
+    if (current != null && !identical(current, camera)) return;
+    setState(() => _cameraFailure = error);
   }
 
   void _onCameraStreamError(LiveCameraSource camera, Object error) {
@@ -144,11 +184,12 @@ final class _LiveScanPageState extends State<LiveScanPage>
     if (mounted && !_closed) setState(() {});
   }
 
-  Future<void> _close([String? text]) async {
+  /// Đóng màn ngay; camera được giải phóng ở nền, không chờ trước khi pop.
+  void _close([String? text]) {
     if (_closing) return;
     _closing = true;
-    await _release();
-    if (mounted) Navigator.of(context).pop(text);
+    unawaited(_release());
+    Navigator.of(context).pop(text);
   }
 
   @override
@@ -181,6 +222,7 @@ final class _LiveScanPageState extends State<LiveScanPage>
       children: [
         Expanded(
           child: GestureDetector(
+            key: const ValueKey('live-preview'),
             behavior: HitTestBehavior.opaque,
             onTap: status == LiveOcrStatus.paused
                 ? () => controller?.resume()
@@ -235,16 +277,13 @@ final class _LiveScanPageState extends State<LiveScanPage>
 
   Widget _buildFailure(Object failure) {
     final String message;
-    final bool canRetry;
     if (failure is LiveCameraUnavailable) {
-      canRetry = false;
       message = switch (failure.kind) {
         LiveCameraUnavailableKind.permissionDenied =>
           'Chưa cấp quyền camera. Hãy cấp quyền trong Cài đặt rồi thử lại.',
         LiveCameraUnavailableKind.noCamera => 'Thiết bị không có camera.',
       };
     } else {
-      canRetry = true;
       message = 'Camera gặp lỗi, chưa quét được.';
     }
     return Center(
@@ -265,13 +304,11 @@ final class _LiveScanPageState extends State<LiveScanPage>
               style: const TextStyle(color: Colors.white, fontSize: 16),
             ),
             const SizedBox(height: 24),
-            if (canRetry) ...[
-              FilledButton(
-                onPressed: () => unawaited(_reopen()),
-                child: const Text('Thử lại'),
-              ),
-              const SizedBox(height: 12),
-            ],
+            FilledButton(
+              onPressed: () => unawaited(_reopen()),
+              child: const Text('Thử lại'),
+            ),
+            const SizedBox(height: 12),
             OutlinedButton(
               onPressed: () => _close(),
               child: const Text('Quay lại'),
