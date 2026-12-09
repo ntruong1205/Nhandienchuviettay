@@ -20,7 +20,9 @@ import argparse
 import difflib
 import json
 import os
+import statistics
 import sys
+from collections import Counter
 
 import numpy as np
 from PIL import Image
@@ -45,8 +47,9 @@ def classify_errors(ground_truth: str, prediction: str) -> list[str]:
 
     - "deleted line": the prediction has fewer lines than the ground truth (or nothing at all).
     - "deleted tail": the prediction is a prefix of the ground truth, or only the end is missing.
-    - "missing diacritics": equal after removing tone marks, but not equal as written.
-    - "extra text": the prediction contains characters that are not in the ground truth.
+    - "missing diacritics": equal after removing the five tone marks (strip_tone keeps hat and breve),
+      but not equal as written, i.e. a wrong or missing tone mark.
+    - "extra text": the prediction is longer than the ground truth and has characters the ground truth lacks.
     - "wrong word": substitutions between letters remain after the above checks.
     """
     gt = normalize_vi_text(ground_truth)
@@ -73,13 +76,72 @@ def classify_errors(ground_truth: str, prediction: str) -> list[str]:
 
     if "".join(strip_tone(ch) for ch in gt) == "".join(strip_tone(ch) for ch in pred):
         labels.append("missing diacritics")
-    if inserted > 0 and any(ch not in gt for ch in pred):
+    if inserted > 0 and len(pred) > len(gt) and any(ch not in gt for ch in pred):
         labels.append("extra text")
     if any(tag == "replace" for tag, *_ in ops) and "missing diacritics" not in labels:
         labels.append("wrong word")
     if not labels and any(tag != "equal" for tag, *_ in ops):
         labels.append("wrong word")
     return labels or ["other"]
+
+
+def _is_all_caps(text: str) -> bool:
+    return text == text.upper() and any(ch.isalpha() for ch in text)
+
+
+def deletion_split(records: list[dict]) -> dict:
+    """Count deleted reference characters, split by whether the ground truth is all caps.
+
+    Uses the same normalisation and character alignment as the summary tables.
+    """
+    split = {
+        "all_caps_records": 0,
+        "other_records": 0,
+        "deleted_all_caps": Counter(),
+        "deleted_other": Counter(),
+    }
+    for rec in records:
+        gt = str(rec.get("ground_truth", ""))
+        pred = str(rec.get("prediction", ""))
+        caps = _is_all_caps(gt)
+        split["all_caps_records" if caps else "other_records"] += 1
+        gt_norm = normalize_vi_text(gt)
+        pred_norm = normalize_vi_text(pred)
+        ops = difflib.SequenceMatcher(None, gt_norm, pred_norm, autojunk=False).get_opcodes()
+        bucket = split["deleted_all_caps"] if caps else split["deleted_other"]
+        for tag, i1, i2, _, _ in ops:
+            if tag == "delete":
+                bucket.update(gt_norm[i1:i2])
+    return split
+
+
+def length_profile(records: list[dict]) -> list[dict]:
+    """Per condition: reference and predicted lengths in characters (after normalisation)."""
+    by_cond: dict[str, list[tuple[int, int]]] = {}
+    for rec in records:
+        gt_len = len(normalize_vi_text(str(rec.get("ground_truth", ""))))
+        pred_len = len(normalize_vi_text(str(rec.get("prediction", ""))))
+        by_cond.setdefault(str(rec.get("condition", "")), []).append((gt_len, pred_len))
+    rows: list[dict] = []
+    for cond, pairs in by_cond.items():
+        gts = [g for g, _ in pairs]
+        preds = [p for _, p in pairs]
+        ratios = [p / g for g, p in pairs if g > 0]
+        rows.append(
+            {
+                "condition": cond,
+                "n": len(pairs),
+                "mean_gt": sum(gts) / len(gts),
+                "mean_pred": sum(preds) / len(preds),
+                "min_gt": min(gts),
+                "max_gt": max(gts),
+                "min_pred": min(preds),
+                "max_pred": max(preds),
+                "mean_ratio": sum(ratios) / len(ratios) if ratios else 0.0,
+                "corr_gt_pred": statistics.correlation(gts, preds) if len(pairs) >= 3 and len(set(gts)) > 1 and len(set(preds)) > 1 else None,
+            }
+        )
+    return rows
 
 
 def summarize(results_path: str, manifest_path: str) -> str:
@@ -120,6 +182,20 @@ def summarize(results_path: str, manifest_path: str) -> str:
         cer, wer, exact = _micro(rows)
         ms = sum(float(r["total_ms"]) for r in rows) / max(1, len(rows))
         lines.append(f"| {name} | {len(rows)} | {cer:.2f}% | {wer:.2f}% | {exact:.1f}% | {ms:.0f} |")
+
+    lines += ["", "## Độ dài (ký tự sau chuẩn hóa): nhãn và dự đoán", ""]
+    lines += [
+        "| Điều kiện | N | Nhãn TB | Nhãn min-max | Dự đoán TB | Dự đoán min-max | Tỷ lệ TB (dự đoán / nhãn) | r (nhãn, dự đoán) |",
+        "| --- | ---: | ---: | --- | ---: | --- | ---: | ---: |",
+    ]
+    for row in length_profile(paired + others["long_line"]):
+        corr = "-" if row["corr_gt_pred"] is None else f"{row['corr_gt_pred']:.2f}"
+        lines.append(
+            f"| {row['condition']} | {row['n']} | {row['mean_gt']:.1f} | {row['min_gt']}-{row['max_gt']} "
+            f"| {row['mean_pred']:.1f} | {row['min_pred']}-{row['max_pred']} | {row['mean_ratio']:.2f} | {corr} |"
+        )
+    one_line = sum(1 for r in records if int(r.get("line_count", 0)) == 1)
+    lines += ["", f"- line_count = 1 for {one_line} of {len(records)} OK records (tổng số hộp đã phát hiện, từ results JSON)."]
 
     report = vietnamese_char_report(
         [(str(r["ground_truth"]), str(r["prediction"])) for r in paired], top_confusions=10_000
@@ -237,10 +313,26 @@ def main() -> int:
     parser.add_argument("--worst", type=int, default=10)
     parser.add_argument("--traced", type=int, default=3)
     parser.add_argument("--summary", action="store_true", help="print group summary tables and exit")
+    parser.add_argument(
+        "--deletion-split", action="store_true", help="print deleted-character counts split by all-caps ground truth"
+    )
     args = parser.parse_args()
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     if args.summary:
         print(summarize(args.results, args.manifest))
+        return 0
+
+    if args.deletion_split:
+        with open(args.results, encoding="utf-8") as f:
+            ok_records = [r for r in json.load(f)["records"] if r.get("status") == "ok"]
+        split = deletion_split(ok_records)
+        print(f"all-caps ground-truth records: {split['all_caps_records']}")
+        print(f"other records: {split['other_records']}")
+        print("deleted characters (all-caps records):", dict(split["deleted_all_caps"].most_common(10)))
+        print("deleted characters (other records):", dict(split["deleted_other"].most_common(10)))
         return 0
 
     with open(args.results, encoding="utf-8") as f:

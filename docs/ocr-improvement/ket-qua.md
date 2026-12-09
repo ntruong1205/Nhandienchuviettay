@@ -1,6 +1,6 @@
 # OCR-07 · Kết quả đo OCR (đo gốc và các mốc sau)
 
-> **Cảnh báo quan trọng:** bộ đo là `datasets/ocr_eval/synthetic_vi/` (165 ảnh, 3 nhóm), được **render bằng chữ in (typeset)** từ font máy tính, không phải chữ viết tay. Không có font chữ viết tay nào trên máy này phủ đủ chữ tiếng Việt. Lệnh đếm: 71 trong 336 file font trong `C:\Windows\Fonts` phủ đủ chữ (xem mục Điều kiện đo). Vì vậy mọi con số CER/WER là **proxy cơ học**, không phải CER chữ viết tay thật. CER thật phải lấy từ ảnh chụp của thành viên 1 (OCR-03).
+> **Cảnh báo quan trọng:** bộ đo là `datasets/ocr_eval/synthetic_vi/` (165 ảnh, 3 nhóm), được **render bằng chữ in (typeset)** từ font máy tính, không phải chữ viết tay. Không có font chữ viết tay nào trên máy này phủ đủ chữ tiếng Việt. Lệnh đếm font ở mục Điều kiện đo. Vì vậy mọi con số CER/WER là **proxy cơ học**, không phải CER chữ viết tay thật. CER thật phải lấy từ ảnh chụp của thành viên 1 (OCR-03).
 
 ## Điều kiện đo
 
@@ -8,10 +8,17 @@
   - nhóm `paired`: 24 câu (`PAIRED_SENTENCES`, mỗi câu ≤ 60 ký tự) × 6 điều kiện `clear`, `tilt_2`, `tilt_5`, `dim`, `grid`, `blur` (144 mục). Font chọn theo chỉ số câu, nên 6 ảnh của cùng một câu chỉ khác nhau ở điều kiện;
   - nhóm `long_line`: 8 dòng, mỗi dòng nối 2-3 câu trong cùng 24 câu, ≥ 90 ký tự (8 mục);
   - nhóm `letters`: 13 dòng luyện dấu phủ các chữ còn thiếu (13 mục).
-- Font: `split_fonts_by_coverage` trên 336 file `.ttf`/`.otf` của `C:\Windows\Fonts` cho **71 font** đạt yêu cầu phủ chữ tiếng Việt và 265 font bị bỏ qua. Bộ ảnh dùng **24 font** (`writer`, đếm bằng script trên manifest): nhóm `paired` 24, `long_line` 8 và `letters` 13 (đều nằm trong 24 font đầu). Lệnh đếm: `PYTHONPATH=tools python -c "import make_vi_coverage_set as m; ..."`.
+- Đếm font (chạy từ thư mục gốc của repo, PowerShell):
+
+  ```powershell
+  $env:PYTHONPATH='tools'; python -c "import json, make_vi_coverage_set as m; f=m.discover_font_files(r'C:\Windows\Fonts'); q,s=m.split_fonts_by_coverage(f); w={e['writer'] for e in json.load(open('datasets/ocr_eval/synthetic_vi/manifest.json', encoding='utf-8'))}; print(len(f), len(q), len(w))"
+  ```
+
+  Kết quả: `336 71 24` = số file `.ttf`/`.otf` trong `C:\Windows\Fonts`, số font đạt yêu cầu phủ chữ tiếng Việt (265 font bị bỏ qua), và số `writer` khác nhau trong manifest. Nhóm `long_line` và `letters` dùng font trong 24 font đầu theo cách xây dựng (chỉ số font nhỏ hơn 24).
 - Benchmark: `python tools/benchmark_ocr.py --manifest datasets/ocr_eval/synthetic_vi/manifest.json --out-dir out/baseline-paired --tag baseline-paired --warmup 1 --runs 1 --save-overlays` (không `--with-spelling`). Đầu ra thô (không commit, nằm trong `out/`, đã được `.gitignore`): `out/baseline-paired-run.log`, `out/baseline-paired/results_baseline-paired.json`, `out/baseline-paired/report_baseline-paired.md`, `out/baseline-paired/overlays/`.
-- Bảng theo nhóm và chữ cái: `python tools/diagnose_ocr_samples.py --results out/baseline-paired/results_baseline-paired.json --manifest datasets/ocr_eval/synthetic_vi/manifest.json --summary`.
-- Chẩn đoán: `python tools/diagnose_ocr_samples.py ... --condition clear --worst 10 --traced 3` và `... --condition long_line --worst 8 --traced 3` (chỉ đọc, không đổi code pipeline).
+- Bảng theo nhóm: `python tools/diagnose_ocr_samples.py --results out/baseline-paired/results_baseline-paired.json --manifest datasets/ocr_eval/synthetic_vi/manifest.json --summary` (không cần đặt `PYTHONIOENCODING`).
+- Chẩn đoán (chỉ đọc, không đổi code pipeline): `... --condition clear --worst 10 --traced 3` và `... --condition long_line --worst 8 --traced 3`.
+- Phân bố lỗi theo chữ hoa/chữ thường của bản đo cũ: `python tools/diagnose_ocr_samples.py --results out/baseline/results_baseline.json --manifest datasets/ocr_eval/synthetic_vi/manifest.json --deletion-split` (tham số `--manifest` không dùng ở chế độ này).
 - Ngày: 09/12/2026. Nhánh `feat/ocr-07-cai-thien-nhan-dien`.
 - Bộ trọng số dùng cho mọi so sánh trước/sau (phải giữ nguyên khi đo lại):
 
@@ -33,7 +40,10 @@ Lần đo đầu trên bộ 259 ảnh cũ (`out/baseline`) **bị thay thế**, 
 
 - Micro-CER 46.63%, Macro-CER 48.36%, Micro-WER 58.17%, khớp hoàn toàn 2.3% (259 mẫu).
 - Micro-CER theo điều kiện cũ: blur 45.69%, clear 45.58%, dim 48.69%, grid 46.54%, long_line 54.87%, tilt_2 24.20%, tilt_5 57.00%.
-- 10 nhầm lẫn hàng đầu đều là xóa chữ (ví dụ `n` → xóa 639 lần), nhưng phần lớn các lỗi này nằm trong ảnh chữ hoa, nên không phản ánh riêng dòng chữ thường.
+- Phân bố xóa chữ trong bản cũ (`--deletion-split`, 66 mẫu chữ hoa toàn bộ và 193 mẫu khác; khoảng trắng không tính):
+  - Trong 66 mẫu có nhãn toàn chữ hoa: 271 chữ cái bị xóa, chiếm 5.3% tổng số chữ cái bị xóa (5 093). Nhãn chữ hoa không chứa chữ thường nên `n`, `h`, `g`, ... không bao giờ xuất hiện ở nhóm này (0 lần).
+  - Chữ thường bị xóa nhiều nhất, toàn bộ nằm trong 193 mẫu không phải chữ hoa: `n` 610, `h` 361, `g` 359, `t` 274, `c` 254, `i` 226, `à` 160, `a` 150, `v` 133.
+  - Các số này của script (căn chỉnh sau `normalize_vi_text`) khác với bảng nhầm lẫn cũ (`n` 639) vì cách căn chỉnh khác nhau. Bảng cũ không phân theo chữ hoa/thường.
 
 ## Đo lại trên bộ ghép cặp
 
@@ -53,7 +63,23 @@ Bảng theo nhóm (đầu ra của `--summary`; nhóm `paired` tách riêng, `lo
 | long_line (riêng) | 8 | 47.54% | 49.02% | 0.0% | 2201 |
 | letters (riêng) | 13 | 83.80% | 86.73% | 0.0% | 1298 |
 
-Lưu ý: mỗi điều kiện chỉ có 24 mẫu, nên chênh lệch dưới khoảng 2 điểm % CER chưa đủ chắc chắn. Ví dụ `tilt_2` (0.18%) thấp hơn `clear` (1.64%) là nhiễu của mẫu nhỏ, không phải bằng chứng rằng nghiêng nhẹ giúp nhận dạng.
+Lưu ý: mỗi điều kiện chỉ có 24 mẫu. Với n = 24, chênh lệch dưới khoảng 2 điểm % CER chưa đủ tin cậy. Ví dụ `tilt_2` (0.18%) thấp hơn `clear` (1.64%) là nhiễu của mẫu nhỏ, không phải bằng chứng rằng nghiêng nhẹ giúp nhận dạng.
+
+### Độ dài nhãn và dự đoán (ký tự sau chuẩn hóa)
+
+| Điều kiện | N | Nhãn TB | Nhãn min-max | Dự đoán TB | Dự đoán min-max | Tỷ lệ TB (dự đoán / nhãn) | r (nhãn, dự đoán) |
+| --- | ---: | ---: | --- | ---: | --- | ---: | ---: |
+| clear | 24 | 45.7 | 39-55 | 45.5 | 39-55 | 1.00 | 0.92 |
+| tilt_2 | 24 | 45.7 | 39-55 | 45.7 | 39-55 | 1.00 | 1.00 |
+| tilt_5 | 24 | 45.7 | 39-55 | 45.6 | 39-55 | 1.00 | 1.00 |
+| dim | 24 | 45.7 | 39-55 | 45.0 | 38-51 | 0.99 | 0.87 |
+| grid | 24 | 45.7 | 39-55 | 45.1 | 39-51 | 0.99 | 0.92 |
+| blur | 24 | 45.7 | 39-55 | 46.0 | 39-65 | 1.01 | 0.83 |
+| long_line | 8 | 109.4 | 90-137 | 58.9 | 46-75 | 0.54 | 0.96 |
+
+Đây là bằng chứng quyết định về độ dài: mọi dự đoán `long_line` chỉ dài 46-75 ký tự, trong khi nhãn dài 90-137 ký tự. Dự đoán `clear` dài gần đúng bằng nhãn (tỷ lệ 0.99-1.01). Lưu ý: 8 mẫu `long_line` có độ dài nhãn (90-137) cao hơn mọi mẫu paired (39-55).
+
+Số dòng: `line_count` trong results JSON bằng 1 cho **165 / 165** mẫu OK (`--summary` in dòng này), tức mỗi ảnh được phát hiện đúng một hộp.
 
 ### Tỷ lệ lỗi dấu và 20 chữ cái yếu nhất (nhóm paired)
 
@@ -91,63 +117,77 @@ Top nhầm lẫn trong nhóm paired (chữ cái tiếng Việt): xóa `g` 5, `n`
 
 Không sửa code pipeline. Script `tools/diagnose_ocr_samples.py` gọi lại các hàm của runner (`preprocess_page`, `extract_line_boxes`, `prepare_line_tensor`) và một bản sao vòng lặp giải mã tham lam, đã kiểm tra khớp với `_recognize_line` trên mọi dòng được theo dõi.
 
+Nhãn "Phân loại" trong các bảng dưới đây là **đầu ra của script** (`classify_errors`), không sửa tay. Các nhãn:
+- `deleted tail`: dự đoán là tiền tố của nhãn, hoặc chỉ thiếu phần cuối.
+- `wrong word`: có ký tự bị thay thế, không giải thích được bằng dấu.
+- `missing diacritics`: cùng chữ cái sau khi bỏ năm dấu thanh (`strip_tone` không bỏ dấu mũ và dấu trăng), nhưng khác dấu thanh (sai hoặc thiếu dấu thanh).
+- `extra text`: dự đoán dài hơn nhãn và có ký tự không có trong nhãn.
+
 ### 10 mẫu `clear` tệ nhất
 
-Chỉ 5 mẫu `clear` có lỗi (khớp hoàn toàn 19/24); 5 mẫu còn lại trong bảng là khớp hoàn toàn, được thêm để đủ 10 dòng.
+`--worst 10` trả về 10 dòng. Chỉ 5 mẫu `clear` có lỗi (khớp hoàn toàn 19/24); 5 dòng còn lại là khớp hoàn toàn, vì không còn mẫu lỗi nào để đủ 10.
 
 | ID | CER | Nhãn | Dự đoán | Phân loại |
 | --- | ---: | --- | --- | --- |
-| `clear_006` | 13.3% | Mẹ dặn con ăn đủ rau xanh và đi ngủ đúng giờ. | Mẹ dặn con ăn đủ rau xanh và đi ngủ đúng giủ đúng | thay chữ cuối câu, chèn |
-| `clear_008` | 10.2% | Cuối tuần, cả nhà đạp xe ra bờ hồ ngắm hoàng hôn. | Cuối tuần, cả nhà đạp xe ra bờ hồ ngắm hoàn. | thay từ (xóa một phần từ) |
-| `clear_023` | 6.2% | Chú bé ham học, tối nào cũng đọc sách đến khuya. | Chú bé ham học, tối nào cũng đọc sách đến khu | **xóa phần cuối** |
-| `clear_011` | 6.1% | Cô giáo khen những bài viết cẩn thận và sạch đẹp. | Cô giáo khen những bài viết cẩn thận và sạch đ đ | thay từ |
-| `clear_019` | 2.3% | Mặt bàn gỗ nhẵn bóng được lau bằng khăn ẩm. | Mặt bàn gỗ nhắn bóng được lau bằng khăn ẩm. | sai dấu (`ẵ` → `ắ`) |
+| `clear_006` | 13.3% | Mẹ dặn con ăn đủ rau xanh và đi ngủ đúng giờ. | Mẹ dặn con ăn đủ rau xanh và đi ngủ đúng giủ đúng | wrong word |
+| `clear_008` | 10.2% | Cuối tuần, cả nhà đạp xe ra bờ hồ ngắm hoàng hôn. | Cuối tuần, cả nhà đạp xe ra bờ hồ ngắm hoàn. | wrong word |
+| `clear_023` | 6.2% | Chú bé ham học, tối nào cũng đọc sách đến khuya. | Chú bé ham học, tối nào cũng đọc sách đến khu | deleted tail |
+| `clear_011` | 6.1% | Cô giáo khen những bài viết cẩn thận và sạch đẹp. | Cô giáo khen những bài viết cẩn thận và sạch đ đ | wrong word |
+| `clear_019` | 2.3% | Mặt bàn gỗ nhẵn bóng được lau bằng khăn ẩm. | Mặt bàn gỗ nhắn bóng được lau bằng khăn ẩm. | missing diacritics |
+| `clear_000` | 0.0% | Hôm nay trời mưa nhỏ, em mang theo ô đi học. | Hôm nay trời mưa nhỏ, em mang theo ô đi học. | exact |
+| `clear_001` | 0.0% | Bà ngoại kể chuyện về cánh đồng lúa xanh mướt. | Bà ngoại kể chuyện về cánh đồng lúa xanh mướt. | exact |
+| `clear_002` | 0.0% | Thầy dặn chúng em viết chữ đều nét và giữ vở sạch. | Thầy dặn chúng em viết chữ đều nét và giữ vở sạch. | exact |
+| `clear_003` | 0.0% | Ở chợ Bến Thành, người bán hàng mời khách mua trái cây. | Ở chợ Bến Thành, người bán hàng mời khách mua trái cây. | exact |
+| `clear_004` | 0.0% | Đường phố Hà Nội buổi sáng đông đúc xe cộ. | Đường phố Hà Nội buổi sáng đông đúc xe cộ. | exact |
 
-Phân loại: 1 xóa phần cuối, 3 thay từ, 1 sai dấu. Không có ca nào xóa cả dòng. Nhãn "missing diacritics" của script nghĩa là đúng chữ nhưng sai dấu thanh hoặc mũ, không phải là thiếu dấu.
+Phân loại 5 mẫu lỗi: 1 `deleted tail` (`clear_023`), 3 `wrong word` (`clear_006`, `clear_008`, `clear_011`), 1 `missing diacritics` (`clear_019`). Không có ca xóa cả dòng.
 
 ### Vết theo dõi pipeline (3 mẫu `clear` tệ nhất có lỗi)
 
-| Mẫu | Số hộp | Hộp (W × H) | targetW (chưa kẹp → kẹp 1024) | Hệ số nén | Số token giải mã | Số bước | Dừng do |
-| --- | ---: | --- | --- | ---: | ---: | ---: | --- |
-| `clear_006` | 1 | 1180 × 66 | 572.1 → 572 | 1.00 | 50 | 50 | `<eos>` |
-| `clear_008` | 1 | 1169 × 61 | 613.2 → 613 | 1.00 | 45 | 45 | `<eos>` |
-| `clear_023` | 1 | 941 × 53 | 568.2 → 568 | 1.00 | 46 | 46 | `<eos>` |
+Cột "Số token" là số id được giải mã **kể cả `<sos>`** (script đếm `len(ids)`, `ids` bắt đầu bằng `<sos>`), nên bằng số ký tự dự đoán + 1.
+
+| Mẫu | Số hộp | Hộp (W × H) | targetW (chưa kẹp → kẹp 1024) | Hệ số nén | Số token (gồm `<sos>`) | Ký tự dự đoán / nhãn | Số bước | Dừng do |
+| --- | ---: | --- | --- | ---: | ---: | --- | ---: | --- |
+| `clear_006` | 1 | 1180 × 66 | 572.1 → 572 | 1.00 | 50 | 49 / 45 | 50 | `<eos>` |
+| `clear_008` | 1 | 1169 × 61 | 613.2 → 613 | 1.00 | 45 | 44 / 49 | 45 | `<eos>` |
+| `clear_023` | 1 | 941 × 53 | 568.2 → 568 | 1.00 | 46 | 45 / 48 | 46 | `<eos>` |
 
 - Ảnh work: 1280 × 120, 1280 × 122, 1053 × 112. Khung mực (ink) của `clear_023` nằm trong khoảng x 25-931, hộp x 10-951: hộp bao trọn dòng, không bị cắt.
-- Overlay (`out/baseline-paired/overlays/`): cả ba ảnh đều có một khung xanh bao trọn dòng. Với `clear_023`, chữ "khuya." nằm trong khung nhưng dự đoán dừng ở "khu". Với `clear_006`, khung bao trọn và lỗi là thay chữ cuối ("giờ" → "giủ đúng"), không phải cắt.
+- Overlay (`out/baseline-paired/overlays/`): cả ba ảnh đều có một khung xanh bao trọn dòng. Với `clear_023`, chữ "khuya." nằm trong khung nhưng dự đoán dừng ở "khu". Với `clear_006`, khung bao trọn và lỗi là thêm đoạn lặp "giủ đúng" ở cuối (49 ký tự so với 45), không phải cắt.
+- `clear_008` (44 ký tự so với 49) vừa thay chữ ("hoàng" → "hoàn") vừa mất ký tự, nên không phải cắt đơn thuần.
 
 ### Vết theo dõi `long_line` (3 mẫu tệ nhất)
 
-| Mẫu | CER | Số hộp | Hộp (W × H) | targetW (chưa kẹp → kẹp) | Hệ số nén | Số token | Dừng do | Phần bị mất |
-| --- | ---: | ---: | --- | --- | ---: | ---: | --- | --- |
-| `long_line_003` | 56.2% | 1 | 1177 × 37 | 1017.9 → 1018 | 1.00 | 54 | `<eos>` | câu thứ 2 hoàn toàn |
-| `long_line_006` | 50.4% | 1 | 1155 × 35 | 1056.0 → 1024 | 1.03 | 70 | `<eos>` | câu thứ 2 và 3 |
-| `long_line_004` | 49.3% | 1 | 1183 × 32 | 1183.0 → 1024 | 1.16 | 70 | `<eos>` | cắt giữa câu ở "một c" |
+| Mẫu | CER | Số hộp | Hộp (W × H) | targetW (chưa kẹp → kẹp) | Hệ số nén | Số token (gồm `<sos>`) | Ký tự dự đoán / nhãn | Dừng do | Phần bị mất |
+| --- | ---: | ---: | --- | --- | ---: | ---: | --- | --- | --- |
+| `long_line_003` | 56.2% | 1 | 1177 × 37 | 1017.9 → 1018 | 1.00 | 54 | 53 / 96 | `<eos>` | câu thứ 2 hoàn toàn |
+| `long_line_006` | 50.4% | 1 | 1155 × 35 | 1056.0 → 1024 | 1.03 | 70 | 69 / 137 | `<eos>` | câu thứ 2 và 3 |
+| `long_line_004` | 49.3% | 1 | 1183 × 32 | 1183.0 → 1024 | 1.16 | 70 | 69 / 136 | `<eos>` | cắt giữa câu ở "một c" |
 
-Cả 8 mẫu `long_line` đều có lỗi xóa phần cuối (theo phân loại). Trong 3 mẫu được theo dõi, mỗi dòng là một hộp duy nhất bao trọn mực; decoder dừng bằng `<eos>` sau 54-70 token, còn giới hạn là 128 bước.
+Cả 8 mẫu `long_line` đều được script phân loại là `deleted tail`; `long_line_003` và `long_line_006` có thêm `wrong word`. Trong 3 mẫu được theo dõi, mỗi dòng là một hộp duy nhất bao trọn mực, và decoder dừng bằng `<eos>` sau 54-70 token, còn giới hạn là 128 bước.
 
 ### Giả thuyết và bằng chứng
 
-- **(a) Hộp dòng bị cắt hoặc thiếu:** bị loại trên các mẫu được theo dõi. Mỗi dòng có đúng một hộp, và hộp bao trọn khung mực (`long_line_003`: hộp 0-1177, mực 15-1164).
-- **(b) Decoder dừng sớm (`<eos>`):** **giả thuyết chính.** Ở cả 6 mẫu được theo dõi (3 clear có lỗi + 3 long_line), decoder phát `<eos>` trước khi hết dòng, chưa đạt giới hạn 128 bước. Mẫu `clear_023` và `long_line_003` là bằng chứng rõ nhất: nội dung còn lại có trong khung nhưng không được giải mã. Ba mẫu `long_line` được theo dõi dừng ở 54-70 token, trong khi ba mẫu clear được theo dõi (≈ 45-50 token) cũng dừng ở mức tương tự; số mẫu còn nhỏ nên chưa kết luận được ngưỡng độ dài. Nguyên nhân cụ thể trong mô hình chưa được xác định; đây là giả thuyết có hướng, chưa phải kết luận nhân quả.
-- **(c) Kẹp targetW ở 1024:** **ảnh hưởng nhỏ.** Chỉ 2/3 mẫu long_line được theo dõi bị kẹp (hệ số nén 1.03 và 1.16). Mẫu `long_line_003` không bị kẹp (1018) vẫn mất câu thứ 2, nên kẹp không giải thích được việc mất nội dung.
-- **Lỗi thay chữ trên mẫu clear:** là lỗi của decoder (chọn sai ký tự, ví dụ `hoàng` → `hoàn`, `giờ` → `giủ đúng`), không phải lỗi phát hiện. Đây là lỗi mà beam search có thể giảm, nhưng bằng chứng hiện có chỉ là 3/5 ca lỗi clear.
-- Giới hạn: chỉ theo dõi 3 mẫu mỗi nhóm (đúng yêu cầu tối thiểu). Chưa đếm số hộp cho toàn bộ 144 mẫu paired, nên chưa khẳng định "mọi dòng đều một hộp" cho toàn bộ bộ dữ liệu.
+- **(a) Hộp dòng bị cắt hoặc thiếu:** bị loại trên các mẫu được theo dõi. Mỗi dòng có đúng một hộp (`line_count` = 1 cho 165/165 mẫu), và hộp bao trọn khung mực (`long_line_003`: hộp 0-1177, mực 15-1164).
+- **(b) Decoder dừng sớm (`<eos>`):** **giả thuyết chính, có bằng chứng.** Trong 6 mẫu được theo dõi, **4 mẫu là cắt cụt thật**: `clear_023` (thiếu "ya.") và `long_line_003`, `long_line_004`, `long_line_006` (thiếu một hoặc hai câu). Hai mẫu clear còn lại không phải cắt cụt: `clear_006` lặp đoạn cuối (49 so với 45 ký tự), `clear_008` vừa thay vừa mất ký tự. Bằng chứng quyết định nằm ở mức toàn nhóm: mọi dự đoán `long_line` (8 mẫu) chỉ dài 46-75 ký tự trong khi nhãn dài 90-137, còn dự đoán `clear` khớp độ dài nhãn (tỷ lệ 0.99-1.01). Các mẫu long_line được theo dõi dừng ở 54-70 token, xa giới hạn 128 bước, nên nguyên nhân không phải chạm giới hạn bước giải mã. **Nguyên nhân cụ thể trong mô hình chưa được xác định.**
+- **(c) Kẹp targetW ở 1024:** **không kiểm chứng được.** Hai mẫu bị kẹp trong nhóm được theo dõi (`long_line_004`, `long_line_006`, hệ số nén 1.16 và 1.03) lại là hai nhãn dài nhất (136 và 137 ký tự). Vì vậy kẹp và độ dài bị trùng lặp, không thể tách hai yếu tố này từ dữ liệu hiện có. Mẫu `long_line_003` không bị kẹp (1018) vẫn mất câu thứ 2, nên kẹp không phải điều kiện đủ, nhưng không kết luận được nó có góp phần hay không.
+- **Lỗi thay chữ trên mẫu clear** (`clear_006`, `clear_008`, `clear_011`): là lỗi chọn ký tự của decoder (ví dụ `hoàng` → `hoàn`), không phải lỗi phát hiện chữ. Beam search có thể thay đổi các lựa chọn này, nhưng chưa có thí nghiệm nào kiểm chứng.
+- Giới hạn: chỉ theo dõi 3 mẫu mỗi nhóm (đúng yêu cầu tối thiểu). Số hộp được kiểm tra cho toàn bộ 165 mẫu qua `line_count` trong results JSON, không phải qua theo dõi từng hộp.
 
 ## Xếp hạng điểm yếu và thứ tự Task 4-6
 
-Kết luận cập nhật: điểm yếu lớn nhất là **dòng dài (`long_line`, 47.54%)**, cao hơn nhóm paired (1.89%) khoảng 25 lần. Nguyên nhân có hướng là decoder dừng sớm ở khoảng 50-70 token, không phải cắt hộp.
+Kết luận đo được: điểm yếu lớn nhất là **dòng dài (`long_line`, 47.54%)**, cao hơn nhóm paired (1.89%) khoảng 25 lần. Quan sát: dự đoán dòng dài ngắn hơn nhãn một nửa (tỷ lệ 0.54). Cơ chế (dừng sớm) có bằng chứng, nhưng nguyên nhân gốc chưa xác định.
 
-- Nhóm paired: điểm yếu chính là `tilt_5` (Micro-CER 3.38%, Micro-WER 13.85%, so với `clear` 1.64% và 3.08%). `blur` 3.19% là điểm yếu thứ hai. `tilt_2` không tệ hơn `clear`, nên không có bằng chứng rằng nghiêng nhẹ là vấn đề.
-- Nhóm `letters` (83.80%) gồm dòng luyện dấu chữ hoa, có ít mẫu (13 dòng) và là một loại đầu vào khác; không dùng nhóm này để xếp Task 4-6 khi chưa có chữ viết tay thật.
-- Ngoài ra: tỷ lệ lỗi dấu thấp (1.71%), nên lỗi chủ yếu là xóa và thay chữ, không phải thiếu dấu.
+- **Nhóm paired, `tilt_5`:** chênh lệch CER là 3.38% so với 1.64% (1.74 điểm %), **dưới ngưỡng nhiễu khoảng 2 điểm ở n = 24**, nên kết luận về CER là **chưa kết luận được**. Tín hiệu mạnh hơn là WER: 13.85% so với 3.08% (chênh 10.8 điểm). Ảnh typeset để lại rất ít khoảng trống cải thiện (clear đã 1.64%), nên một ngưỡng cổng cho chống nghiêng cần được đặt cẩn thận. `blur` 3.19% có chênh lệch CER tương tự và cũng chưa kết luận được.
+- `tilt_2` (0.18%) không tệ hơn `clear`, nên không có bằng chứng rằng nghiêng nhẹ là vấn đề.
+- Nhóm `letters` (83.80%) gồm dòng luyện dấu chữ hoa, chỉ 13 dòng, là loại đầu vào khác; không dùng nhóm này để xếp Task 4-6 khi chưa có chữ viết tay thật.
 
-Thứ tự đề xuất:
-1. **Task 5 (cắt dòng dài) trước:** nhắm trực tiếp vào khoảng cách lớn nhất (47.54% so với 1.89%) và vào hiện tượng dừng sớm trên dòng dài. Cần kiểm tra lại sau khi cắt xem `<eos>` sớm có biến mất không.
-2. **Task 4 (chống nghiêng) sau:** cải thiện có thể đo được cho `tilt_5` (3.38% → mục tiêu gần 1.64%), nhưng chênh lệch nhỏ hơn nhiều so với Task 5.
-3. **Task 6 (beam search) cuối:** có thể giảm lỗi thay chữ trên dòng ngắn, nhưng chưa có bằng chứng rằng nó sửa được `<eos>` sớm (chọn token `<eos>` vẫn là lựa chọn tốt nhất ở mỗi bước). Làm sau khi đã có số đo của Task 5.
+Thứ tự đề xuất, **đây là các giả thuyết chưa kiểm chứng**, không phải kết luận:
+1. **Task 5 (cắt dòng dài) trước.** Giả thuyết: cắt dòng dài thành đoạn ngắn (khoảng một câu) sẽ loại bỏ hiện tượng dừng sớm trên dòng dài. Cách kiểm tra: đo lại nhóm `long_line` sau khi cắt, kỳ vọng tỷ lệ độ dài dự đoán/nhãn tiến về 1.0 và CER tiến về mức của `clear`. Lý do đặt trước: đây là chênh lệch lớn nhất và có cơ chế được hỗ trợ bởi bằng chứng độ dài. Lưu ý: `clear_023` (48 ký tự, dòng ngắn) cũng dừng sớm, nên hiện tượng không chỉ xảy ra với dòng dài; cắt dòng có thể không đủ.
+2. **Task 4 (chống nghiêng) sau.** Giả thuyết: chống nghiêng cải thiện `tilt_5` theo WER. Cách kiểm tra: đo WER của `tilt_5` trước và sau; CER không đủ để kết luận ở n = 24.
+3. **Task 6 (beam search) cuối.** Chưa có bằng chứng về việc beam search có sửa được cắt cụt hay không. Ba ca thay chữ trong nhóm clear là ứng viên để kiểm tra, nhưng chưa thử nghiệm. Greedy chọn `<eos>` khi logit của nó cao nhất ở bước đó; beam search giữ nhiều chuỗi và có thể đi theo đường khác, nên kết quả chưa thể suy ra trước.
 
-Các sửa đổi so với bản trước: (1) số "43 font" và "71 font chữ in đạt yêu cầu" trong bản cũ không có lệnh đếm đi kèm; bản này ghi 71 font đạt yêu cầu (lệnh đếm ở trên) và 24 font được bộ ảnh dùng (đếm từ manifest). (2) Ghi chú cũ "`long_line` có nội dung khác ở 20/37 chỉ số" là đúng với bộ cũ, nhưng bộ mới đã sửa: `long_line` là các câu paired nối lại.
+Các sửa đổi so với bản trước: (1) số "43 font" và "71 font chữ in đạt yêu cầu" trong bản cũ không có lệnh đếm đi kèm; bản này có lệnh đếm đầy đủ (`336 71 24`). (2) Ghi chú cũ "`long_line` có nội dung khác ở 20/37 chỉ số" là đúng với bộ cũ; bộ mới `long_line` là các câu paired nối lại. (3) Ghi chú cũ "phần lớn lỗi xóa nằm trong ảnh chữ hoa" là **sai**: 5.3% lỗi xóa chữ cái nằm trong nhãn chữ hoa. (4) Bảng 10 mẫu clear nay có đủ 10 dòng từ script. (5) Mục "mũ" trong ghi chú nhãn đã sửa: nhãn `missing diacritics` chỉ là dấu thanh.
 
 ## Chống nghiêng
 
