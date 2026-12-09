@@ -1,0 +1,149 @@
+# OCR-07: hướng dẫn đo trên điện thoại thật
+
+**Trạng thái: Chờ review. Chưa kiểm chứng trên điện thoại thật.**
+
+Tài liệu này dành cho người có điện thoại Android thật để đo OCR-07. Mọi số liệu đo trước đó (xem [ket-qua.md](ket-qua.md)) đều là chữ in tổng hợp hoặc ba ảnh chữ in trên máy ảo. Không có số liệu nào đo trên chữ viết tay thật trên điện thoại.
+
+Nhánh: `feat/ocr-07-cai-thien-nhan-dien`. Commit mới nhất được ghi trong [nhật ký bàn giao](../../coordination/handoffs/HANDOVER.md), mục Công việc chung.
+
+## Tóm tắt những gì cần biết trước khi đo
+
+- **Chỉ một cờ cần thử trên điện thoại: `OCR_MAX_LINE_ASPECT`.** Mặc định là `16` (bật cắt dòng tại khoảng trống mực). Đặt `0` để tắt. Đặt `12` để thử một ngưỡng khác.
+- **Không cần thử `OCR_DESKEW` và `OCR_BEAM_WIDTH`.** Cả hai không qua cổng đo và không có tác dụng trong ứng dụng: chống nghiêng chưa được port sang Dart, còn beam search chưa được nối vào runtime. Đặt hai cờ này không thay đổi kết quả trên điện thoại.
+- **Kết quả đo trên bộ tổng hợp:** cắt dòng giảm CER nhóm dòng dài từ 47.54% xuống 24.11% (8 ảnh) và giữ nguyên nhóm paired 1.89% (144 ảnh). Đây là bằng chứng duy nhất, và nó không đo trên chữ viết tay. Quyết định bật mặc định chưa được kiểm chứng trên điện thoại.
+- **Điểm yếu đã biết:** decoder đôi khi dừng sớm (`<eos>`). Ví dụ ảnh `clear` đọc thành "...và ô" và mất "đi học sớm.". Nguyên nhân chưa xác định. Lỗi này xuất hiện cả trên desktop lẫn máy ảo, nên không phải lỗi của Dart.
+- **Rủi ro khởi động nguội:** mỗi phiên ONNX (det, enc, dec) có thời gian chờ 20 giây. Nếu vượt, ứng dụng chuyển sang ML Kit và **không báo lỗi cho người dùng**. Dấu hiệu duy nhất là dòng log `[VietOcr] Falling back due to error`. Xem mục (e).
+- **Chi phí đã biết:** ba ảnh fixture trong `test/fixtures/ocr/` (khoảng 129 KB) được khai báo là asset, nên có trong mọi bản build, kể cả bản release.
+
+## (a) Chuẩn bị
+
+1. **Model OCR.** Từ thư mục gốc repo:
+   ```bash
+   python tools/setup_ocr_models.py                 # dùng thư mục vietocr_htr_v2/export/ cục bộ
+   # hoặc, nếu không có thư mục đó:
+   python tools/setup_ocr_models.py --source baseline   # tải từ HuggingFace, khoảng 80 MB
+   ```
+   Các file `.onnx` không được commit. Bước tạo model chính tả và các bước khác làm theo [README](../../README.md).
+
+2. **Cài ứng dụng với cờ cần thử.** Cờ `--dart-define` được đọc lúc biên dịch. Đổi cờ phải chạy lại đầy đủ (không chỉ hot reload):
+   ```bash
+   # Cấu hình A: bật cắt dòng (mặc định)
+   flutter run --dart-define=OCR_MAX_LINE_ASPECT=16
+
+   # Cấu hình B: tắt cắt dòng
+   flutter run --dart-define=OCR_MAX_LINE_ASPECT=0
+
+   # Cấu hình C (tùy chọn): ngưỡng 12
+   flutter run --dart-define=OCR_MAX_LINE_ASPECT=12
+   ```
+   Để đo bản release trên điện thoại (dòng `[VietOcrMetrics]` vẫn in ra ở bản này):
+   ```bash
+   flutter build apk --release --split-per-abi --dart-define=OCR_MAX_LINE_ASPECT=16
+   adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+   ```
+   Bản release không chạy qua `flutter run` nên không hot reload. Dùng nó để đo khởi động nguội giống người dùng thật.
+
+3. **Ghi thiết bị.** Điền bảng thiết bị ở mục (f) trước khi đo.
+
+## (b) Bảng A/B: chỉ cờ `OCR_MAX_LINE_ASPECT`
+
+Mỗi ảnh được chụp một lần và dùng cho cả hai cấu hình. Chụp cùng ảnh, cùng ánh sáng, cùng khoảng cách, rồi chạy lần lượt cấu hình A (16) và B (0), có thể thêm C (12). Không chụp lại giữa các lần đo.
+
+| Nhóm ca | Mô tả ca | Số ảnh tối thiểu |
+| --- | --- | ---: |
+| `tilt` | Điện thoại nghiêng tự nhiên khoảng 3 đến 8 độ so với trang giấy | 3 |
+| `long_line` | Hai câu nối liền thành một dòng, từ 90 ký tự trở lên (dùng các câu trong `phieu-viet-tay.md`) | 3 |
+| `dim` | Thiếu sáng, không dùng đèn flash | 3 |
+| `grid` | Viết trên vở ô ly, chụp cả đường kẻ ô | 3 |
+| `accented_caps` | Chữ hoa có dấu, ví dụ dòng 25 đến 29 của `phieu-viet-tay.md` | 3 |
+
+Bảng ghi kết quả theo từng ảnh:
+
+| Ảnh | Nhóm | Thiết bị | Nhãn đúng (ground truth) | Cấu hình 16: app đọc | CER 16 (%) | Cấu hình 0: app đọc | CER 0 (%) | Đánh giá chủ quan 16 (1 tệ, 5 tốt) | Đánh giá chủ quan 0 (1 tệ, 5 tốt) | Ghi chú |
+| --- | --- | --- | --- | --- | ---: | --- | ---: | ---: | ---: | --- |
+| | | | | | | | | | | |
+
+Tính CER tay cho từng ảnh bằng hàm trong `tools/ocr_metrics.py` (cùng chuẩn hóa với benchmark):
+
+```bash
+python -c "import sys; sys.path.insert(0, 'tools'); import ocr_metrics as m; print(m.compute_cer('NHÃN ĐÚNG', 'APP ĐỌC')[0] * 100)"
+```
+
+Bảng tóm tắt theo nhóm:
+
+| Nhóm ca | Số ảnh | CER TB cấu hình 16 (%) | CER TB cấu hình 0 (%) | Chênh lệch (điểm %) | Kết luận |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `tilt` | | | | | |
+| `long_line` | | | | | |
+| `dim` | | | | | |
+| `grid` | | | | | |
+| `accented_caps` | | | | | |
+
+Cách đọc: với ít ảnh, chênh lệch dưới khoảng 2 điểm % chưa đáng tin. Nếu cấu hình 16 làm xấu đi rõ rệt một nhóm nào đó (ví dụ `grid` hay `tilt`), hãy tắt bằng `OCR_MAX_LINE_ASPECT=0` và ghi lại. Cấu hình 12 chỉ thử khi có thời gian: trên bộ tổng hợp, 12 cho CER long_line thấp hơn 16 chỉ 0.57 điểm trên 8 ảnh, và trong cùng thử nghiệm 12 làm hỏng `tilt_2` khi không có guard (đã sửa).
+
+## (c) Đo CER trên ảnh chữ viết tay thật (OCR-03)
+
+1. **Viết tay phiếu.** Viết theo `phieu-viet-tay.md`, mục 1 (37 dòng). Viết đúng từng chữ, giữ dấu thanh, đúng thứ tự như trong phiếu.
+2. **Chụp và lưu ảnh** vào `datasets/ocr_eval/images/`. Ảnh chữ viết tay có thể chứa thông tin cá nhân. Thư mục này **chưa có trong `.gitignore`**, nên đừng `git add` nó. Thêm vào `.gitignore` trước khi chụp, hoặc chỉ commit `manifest.json` mà không commit ảnh.
+3. **Tạo `datasets/ocr_eval/manifest.json`** theo `datasets/ocr_eval/manifest.example.json`. Mỗi mục có `id`, `image` (đường dẫn tương đối với file manifest), `ground_truth` (đúng từng ký tự như đã viết), `condition` và `writer`. Dùng các nhãn `clear`, `tilt`, `dim`, `grid`, `long_line`. Benchmark nhóm theo chuỗi nguyên văn của nhãn, nên viết đúng chính tả nhãn. File mẫu dùng `dim_angled` là ví dụ, không bắt buộc.
+4. **Chạy benchmark** từ thư mục gốc repo, hai lần để có cả hai cấu hình:
+   ```bash
+   python tools/benchmark_ocr.py --manifest datasets/ocr_eval/manifest.json --out-dir out/real --tag real --warmup 1 --runs 1 --max-line-aspect 16 --save-overlays
+   python tools/benchmark_ocr.py --manifest datasets/ocr_eval/manifest.json --out-dir out/real --tag real-a0 --warmup 1 --runs 1 --max-line-aspect 0 --save-overlays
+   ```
+   Kết quả: `out/real/results_real.json`, `out/real/report_real.md`, `out/real/results_real-a0.json`, `out/real/report_real-a0.md`. Thư mục `out/` đã bị git bỏ qua.
+
+   Lưu ý: benchmark chạy trên máy tính bằng cùng model ONNX. Nó cho CER trên đúng các ảnh đã chụp, nhưng không thay thế việc đo trên điện thoại. Bước tiền xử lý Python và Dart vẫn khác nhau một chút (khoảng cắt lệch khoảng 3 px trên một ảnh đã kiểm tra). Số trên điện thoại mới là số của ứng dụng.
+
+5. **Đưa kết quả vào hồ sơ.** Điền các bảng ở mục (b) và (f). Nếu bảng dài, tạo file chi tiết theo [mẫu bàn giao](../../coordination/handoffs/mau.md) và dẫn đường dẫn trong dòng HANDOVER.
+
+## (d) Kiểm tra tay các ca
+
+Với mỗi ca dưới đây, chụp, đọc kết quả app trên màn hình, ghi lại và đánh giá chủ quan:
+
+- **Chụp nghiêng:** giữ điện thoại nghiêng tự nhiên 3 đến 8 độ. Xem cả hai cấu hình.
+- **Dòng dài:** hai câu nối liền thành một dòng, tổng từ 90 ký tự trở lên. Đây là ca cắt dòng có tác dụng. Ghi số dòng app tách được (trong dòng `lines=` của log).
+- **Thiếu sáng:** tắt bớt đèn, không dùng flash. Ghi có đọc được không.
+- **Vở ô ly:** chụp cả đường kẻ ô. Ghi có đường kẻ nào bị đọc thành chữ không.
+- **Chữ hoa có dấu:** ví dụ "ĐỊA CHỈ: SỐ 12 ĐƯỜNG LÊ LỢI, PHƯỜNG ĐỒNG XUÂN, QUẬN HOÀN KIẾM." Ghi các chữ có dấu bị sai.
+
+Đối với ca dòng dài, nếu app đọc dừng giữa câu (ví dụ thiếu một câu cuối), hãy ghi đúng chỗ dừng. Đó là điểm yếu đã biết, không phải lỗi cài đặt.
+
+## (e) Đo khởi động nguội và ML Kit dự phòng
+
+Mỗi phiên ONNX (det, enc, dec) được tạo lần đầu khi cần, và có thời gian chờ 20 giây. Lần chụp đầu tiên sau khi mở app bao gồm thời gian nạp phiên.
+
+1. **Đo khởi động nguội:**
+   - Đóng hẳn app. Trên điện thoại, vuốt app ra khỏi danh sách gần đây, hoặc chạy `adb shell am force-stop com.ntruong1205.nhandienchuviettay`.
+   - Mở app, chụp ảnh lần 1 (cùng một ảnh), ghi `total` của dòng `[VietOcrMetrics]` lần đầu.
+   - Chụp lại cùng ảnh lần 2 (không đóng app), ghi `total`.
+   - Chênh lệch `total` lần 1 và lần 2 là ước lượng thời gian nạp phiên. Ghi thêm `det`, `enc`, `dec` của cả hai lần.
+2. **Theo dõi fallback:** mở log khi đo. Trên Windows:
+   ```bash
+   adb logcat | findstr "VietOcr"
+   ```
+   Nếu thấy `[VietOcr] Falling back due to error`, kết quả lần đó là của ML Kit, không phải của VietOCR. Ghi thời điểm, ảnh và nội dung lỗi (dòng ngay sau đó có `err=` hoặc stack trace). Không tin số CER của lần đó để so sánh.
+3. **Ngưỡng cần báo lại ngay:** lần khởi động nguội trên 20 giây, hoặc bất kỳ lần `fallback=true` nào.
+
+## (f) Mẫu ghi kết quả và thiết bị
+
+**Thiết bị:**
+
+| Ngày đo | Người đo | Model Android | Phiên bản Android | ABI | RAM | Bản APK | Cờ `OCR_MAX_LINE_ASPECT` | Ghi chú |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | |
+
+**Dòng `[VietOcrMetrics]`:** `total` là tổng thời gian từ đọc ảnh đến kết quả. `pre` là tiền xử lý ảnh. `det` là DBNet (gồm nạp phiên det lần đầu). `box` là tách hộp dòng. `enc` và `dec` là tổng thời gian encoder và decoder trên tất cả dòng. `rec` là tổng nhận dạng. `lines` là số dòng. `steps` là tổng số bước giải mã trên tất cả dòng. `fallback=true` nghĩa là đã chuyển ML Kit, kèm `err=` nếu có lỗi. `steps` gần 128 cho một dòng có thể là chuỗi lặp, nên ghi lại ảnh và kết quả đó.
+
+**Các cải tiến không đạt cổng, không cần thử trên điện thoại:**
+
+| Cải tiến | Cờ | Trạng thái | Lý do |
+| --- | --- | --- | --- |
+| Chống nghiêng (deskew) | `OCR_DESKEW` | Tắt, chưa port Dart, không có tác dụng trong ứng dụng | Tilt_2 hỏng (CER 0.18% → 1.28%, ngưỡng 0.5 điểm) |
+| Beam search | `OCR_BEAM_WIDTH` | Tắt, chưa nối vào runtime, không có tác dụng trong ứng dụng | Beam 3 chỉ giảm CER 0.12 điểm và chậm gấp 3.46 lần |
+
+## Việc cần người nhận xử lý
+
+- Người đo điền các bảng trên và tạo dòng HANDOVER mới khi có kết quả. Số liệu của phần này chưa có trong repo.
+- Nếu cấu hình 16 làm xấu đi ít nhất một nhóm ca rõ rệt, đặt mặc định về 0 trong một thay đổi riêng và ghi lý do.
+- Thêm `datasets/ocr_eval/images/` vào `.gitignore` trước khi chụp ảnh thật.

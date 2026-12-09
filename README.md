@@ -22,6 +22,8 @@ python tools/setup_ocr_models.py
 flutter run
 ```
 
+Cờ tùy chọn OCR qua `--dart-define`: `OCR_MAX_LINE_ASPECT` (mặc định 16, `0` tắt cắt dòng) có tác dụng trong ứng dụng; `OCR_DESKEW` và `OCR_BEAM_WIDTH` hiện chưa có tác dụng (xem [kết quả đo OCR](docs/ocr-improvement/ket-qua.md)).
+
 Chọn **Chụp ảnh chữ viết tay**, chụp một câu tiếng Việt trên giấy rồi xem văn bản OCR. Chọn từng gợi ý nếu phù hợp hoặc sửa trực tiếp trong ô văn bản. Khi đã sửa tay, bấm **Kiểm tra chính tả** để tính lại gợi ý.
 
 ```bash

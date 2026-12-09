@@ -2,6 +2,22 @@
 
 > **Cảnh báo quan trọng:** bộ đo là `datasets/ocr_eval/synthetic_vi/` (165 ảnh, 3 nhóm), được **render bằng chữ in (typeset)** từ font máy tính, không phải chữ viết tay. Không có font chữ viết tay nào trên máy này phủ đủ chữ tiếng Việt. Lệnh đếm font ở mục Điều kiện đo. Vì vậy mọi con số CER/WER là **proxy cơ học**, không phải CER chữ viết tay thật. CER thật phải lấy từ ảnh chụp của thành viên 1 (OCR-03).
 
+## Tóm tắt kết quả OCR-07
+
+Trạng thái: **Chờ review.** Mọi con số dưới đây đo trên chữ in tổng hợp hoặc trên ba ảnh chữ in của máy ảo, không đo trên chữ viết tay thật. **Chưa kiểm chứng trên điện thoại thật.** Hai cờ `OCR_DESKEW` và `OCR_BEAM_WIDTH` hiện không có tác dụng trong ứng dụng, nên không cần thử trên điện thoại.
+
+| Thay đổi | Quyết định | Bằng chứng | Trạng thái trên điện thoại thật |
+| --- | --- | --- | --- |
+| Cắt dòng tại khoảng trống mực (`OCR_MAX_LINE_ASPECT`, mặc định 16, `=0` tắt) | **Bật mặc định** (cổng đạt) | Micro-CER nhóm `long_line` 47.54% → 24.11% (8 ảnh); nhóm `paired` 1.89% không đổi (144 ảnh) | **Chưa kiểm chứng.** Cần A/B `16` so với `0` trên cùng ảnh viết tay thật; có thể thử thêm `12` |
+| Chống nghiêng (deskew) | **Tắt, chưa port sang Dart** (cổng không đạt) | `tilt_5` CER 3.38% → 1.19%, nhưng `tilt_2` 0.18% → 1.28% (tăng 1.10 điểm, ngưỡng 0.5) | Không cần thử. `OCR_DESKEW` không có tác dụng trong ứng dụng |
+| Beam search (`OCR_BEAM_WIDTH`) | **Tắt, chưa nối vào runtime** (cổng không đạt) | `beam3` CER 4.50% → 4.38% (dưới ngưỡng 0.5 điểm); thời gian giải mã gấp 3.46 lần | Không cần thử. `OCR_BEAM_WIDTH` không có tác dụng trong ứng dụng |
+| Bộ đo: ảnh tổng hợp có đáp án, bảng theo nhóm và theo ký tự, chẩn đoán | Dùng để đo (Task 1 đến 3b) | Micro-CER `paired` 1.89%, `long_line` 47.54%, `letters` 83.80% | Chưa có: cần ảnh chữ viết tay thật (OCR-03) |
+| Test tích hợp ONNX trên máy ảo (`integration_test/ocr_pipeline_test.dart`) | Đạt 6/6 trên Android 16 (API 36) x86_64 | `clear` 20.00% (cắt cụt, thiếu "đi học sớm."), `tilt_3` 31.73%, `long_line` 1.21% | **Chưa kiểm chứng.** Khởi động nguội có lúc vượt 20 s, khi đó app chuyển sang ML Kit mà không báo lỗi cho người dùng |
+| Log `[VietOcrMetrics]` trong ứng dụng | Truyền `onMetrics: logOcrMetrics` trong `lib/main.dart` (commit `e9ebcf5`) | `test/main_wiring_test.dart` 5/5 đạt | **Chưa kiểm chứng.** Dòng log in ở mọi chế độ build |
+| Điểm yếu đã biết: decoder dừng sớm (`<eos>`) | Chưa sửa, nguyên nhân chưa xác định | Cùng kiểu cắt cụt trên desktop và máy ảo (`clear`); `beam3` không sửa được; cắt dòng chỉ giảm một phần | Chưa kiểm chứng |
+
+Việc còn lại: đo CER chữ viết tay thật theo `docs/ocr-improvement/ban-giao-test-may-that.md`, đo thời gian khởi động nguội trên điện thoại, và quyết định có giữ `OCR_MAX_LINE_ASPECT=16` mặc định hay không.
+
 ## Điều kiện đo
 
 - Bộ ảnh: `python tools/make_vi_coverage_set.py --font-dir C:\Windows\Fonts --seed 7` (165 mục trong `manifest.json`):
@@ -16,9 +32,9 @@
 
   Kết quả: `336 71 24` = số file `.ttf`/`.otf` trong `C:\Windows\Fonts`, số font đạt yêu cầu phủ chữ tiếng Việt (265 font bị bỏ qua), và số `writer` khác nhau trong manifest. Nhóm `long_line` và `letters` dùng font trong 24 font đầu theo cách xây dựng (chỉ số font nhỏ hơn 24).
 - Benchmark: `python tools/benchmark_ocr.py --manifest datasets/ocr_eval/synthetic_vi/manifest.json --out-dir out/baseline-paired --tag baseline-paired --warmup 1 --runs 1 --save-overlays` (không `--with-spelling`). Đầu ra thô (không commit, nằm trong `out/`, đã được `.gitignore`): `out/baseline-paired-run.log`, `out/baseline-paired/results_baseline-paired.json`, `out/baseline-paired/report_baseline-paired.md`, `out/baseline-paired/overlays/`.
-- Bảng theo nhóm: `python tools/diagnose_ocr_samples.py --results out/baseline-paired/results_baseline-paired.json --manifest datasets/ocr_eval/synthetic_vi/manifest.json --summary` (không cần đặt `PYTHONIOENCODING`).
+- Bảng theo nhóm: `python tools/diagnose_ocr_samples.py --results out/baseline-paired/results_baseline-paired.json --manifest datasets/ocr_eval/synthetic_vi/manifest.json --summary` (không cần đặt `PYTHONIOENCODING`). Script dùng `statistics.correlation`, nên cần Python 3.10 trở lên.
 - Chẩn đoán (chỉ đọc, không đổi code pipeline): `... --condition clear --worst 10 --traced 3` và `... --condition long_line --worst 8 --traced 3`.
-- Phân bố lỗi theo chữ hoa/chữ thường của bản đo cũ: `python tools/diagnose_ocr_samples.py --results out/baseline/results_baseline.json --manifest datasets/ocr_eval/synthetic_vi/manifest.json --deletion-split` (tham số `--manifest` không dùng ở chế độ này).
+- Phân bố lỗi theo chữ hoa/chữ thường của bản đo cũ: `python tools/diagnose_ocr_samples.py --results out/baseline/results_baseline.json --manifest datasets/ocr_eval/synthetic_vi/manifest.json --deletion-split` (`--manifest` vẫn bắt buộc vì parser yêu cầu, nhưng chế độ này không đọc nó).
 - Ngày: 09/12/2026. Nhánh `feat/ocr-07-cai-thien-nhan-dien`.
 - Bộ trọng số dùng cho mọi so sánh trước/sau (phải giữ nguyên khi đo lại):
 
@@ -32,7 +48,7 @@
 
 - Khởi tạo phiên (ms, lần đo này): det `318.28`, enc `625.97`, dec `1107.33`.
 - Chính tả hậu xử lý: **Chưa chạy (không có spelling_best_int8.onnx thật trên máy này)**.
-- Cách tính chữ cái: `char_report` chỉ chuẩn hóa NFC. CER/WER dùng `normalize_vi_text`, có đổi vị trí dấu kiểu cũ sang kiểu mới (ví dụ `òa` thành `oà`). Vì vậy bảng theo ký tự có thể ghi nhận là sai những chữ mà CER/WER coi là đúng.
+- Cách tính chữ cái: `char_report` chỉ chuẩn hóa NFC. CER/WER dùng `normalize_vi_text`, có đổi vị trí dấu kiểu cũ sang kiểu mới (ví dụ `òa` thành `oà`). Vì vậy bảng theo ký tự có thể ghi nhận là sai những chữ mà CER/WER coi là đúng. Bảng theo ký tự cũng bỏ qua ký tự bị chèn thêm (`vietnamese_char_report` bỏ qua phần chèn), nên chỉ thấy lỗi thay thế và lỗi xóa.
 
 ## Đo gốc (bị thay thế: điều kiện lẫn nội dung)
 
@@ -41,7 +57,7 @@ Lần đo đầu trên bộ 259 ảnh cũ (`out/baseline`) **bị thay thế**, 
 - Micro-CER 46.63%, Macro-CER 48.36%, Micro-WER 58.17%, khớp hoàn toàn 2.3% (259 mẫu).
 - Micro-CER theo điều kiện cũ: blur 45.69%, clear 45.58%, dim 48.69%, grid 46.54%, long_line 54.87%, tilt_2 24.20%, tilt_5 57.00%.
 - Phân bố xóa chữ trong bản cũ (`--deletion-split`, 66 mẫu chữ hoa toàn bộ và 193 mẫu khác; khoảng trắng không tính):
-  - Trong 66 mẫu có nhãn toàn chữ hoa: 271 chữ cái bị xóa, chiếm 5.3% tổng số chữ cái bị xóa (5 093). Nhãn chữ hoa không chứa chữ thường nên `n`, `h`, `g`, ... không bao giờ xuất hiện ở nhóm này (0 lần).
+  - Trong 66 mẫu có nhãn toàn chữ hoa: 271 ký tự bị xóa, chiếm 5.3% trong số 5 093 ký tự bị xóa (không tính khoảng trắng, gồm cả dấu câu). Chỉ tính chữ cái thì là 247 trên 4 885 (5.1%). Nhãn chữ hoa không chứa chữ thường nên `n`, `h`, `g`, ... không bao giờ xuất hiện ở nhóm này (0 lần).
   - Chữ thường bị xóa nhiều nhất, toàn bộ nằm trong 193 mẫu không phải chữ hoa: `n` 610, `h` 361, `g` 359, `t` 274, `c` 254, `i` 226, `à` 160, `a` 150, `v` 133.
   - Các số này của script (căn chỉnh sau `normalize_vi_text`) khác với bảng nhầm lẫn cũ (`n` 639) vì cách căn chỉnh khác nhau. Bảng cũ không phân theo chữ hoa/thường.
 
@@ -161,7 +177,7 @@ Cột "Số token" là số id được giải mã **kể cả `<sos>`** (script
 | Mẫu | CER | Số hộp | Hộp (W × H) | targetW (chưa kẹp → kẹp) | Hệ số nén | Số token (gồm `<sos>`) | Ký tự dự đoán / nhãn | Dừng do | Phần bị mất |
 | --- | ---: | ---: | --- | --- | ---: | ---: | --- | --- | --- |
 | `long_line_003` | 56.2% | 1 | 1177 × 37 | 1017.9 → 1018 | 1.00 | 54 | 53 / 96 | `<eos>` | câu thứ 2 hoàn toàn |
-| `long_line_006` | 50.4% | 1 | 1155 × 35 | 1056.0 → 1024 | 1.03 | 70 | 69 / 137 | `<eos>` | câu thứ 2 và 3 |
+| `long_line_006` | 50.4% | 1 | 1155 × 35 | 1056.0 → 1024 | 1.03 | 70 | 69 / 137 | `<eos>` | câu 2 (cắt giữa, dừng sau "được") và câu 3 |
 | `long_line_004` | 49.3% | 1 | 1183 × 32 | 1183.0 → 1024 | 1.16 | 70 | 69 / 136 | `<eos>` | cắt giữa câu ở "một c" |
 
 Cả 8 mẫu `long_line` đều được script phân loại là `deleted tail`; `long_line_003` và `long_line_006` có thêm `wrong word`. Trong 3 mẫu được theo dõi, mỗi dòng là một hộp duy nhất bao trọn mực, và decoder dừng bằng `<eos>` sau 54-70 token, còn giới hạn là 128 bước.
@@ -170,7 +186,7 @@ Cả 8 mẫu `long_line` đều được script phân loại là `deleted tail`;
 
 - **(a) Hộp dòng bị cắt hoặc thiếu:** bị loại trên các mẫu được theo dõi. Mỗi dòng có đúng một hộp (`line_count` = 1 cho 165/165 mẫu), và hộp bao trọn khung mực (`long_line_003`: hộp 0-1177, mực 15-1164).
 - **(b) Decoder dừng sớm (`<eos>`):** **giả thuyết chính, có bằng chứng.** Trong 6 mẫu được theo dõi, **4 mẫu là cắt cụt thật**: `clear_023` (thiếu "ya.") và `long_line_003`, `long_line_004`, `long_line_006` (thiếu một hoặc hai câu). Hai mẫu clear còn lại không phải cắt cụt: `clear_006` lặp đoạn cuối (49 so với 45 ký tự), `clear_008` vừa thay vừa mất ký tự. Bằng chứng quyết định nằm ở mức toàn nhóm: mọi dự đoán `long_line` (8 mẫu) chỉ dài 46-75 ký tự trong khi nhãn dài 90-137, còn dự đoán `clear` khớp độ dài nhãn (tỷ lệ 0.99-1.01). Các mẫu long_line được theo dõi dừng ở 54-70 token, xa giới hạn 128 bước, nên nguyên nhân không phải chạm giới hạn bước giải mã. **Nguyên nhân cụ thể trong mô hình chưa được xác định.**
-- **(c) Kẹp targetW ở 1024:** **không kiểm chứng được.** Hai mẫu bị kẹp trong nhóm được theo dõi (`long_line_004`, `long_line_006`, hệ số nén 1.16 và 1.03) lại là hai nhãn dài nhất (136 và 137 ký tự). Vì vậy kẹp và độ dài bị trùng lặp, không thể tách hai yếu tố này từ dữ liệu hiện có. Mẫu `long_line_003` không bị kẹp (1018) vẫn mất câu thứ 2, nên kẹp không phải điều kiện đủ, nhưng không kết luận được nó có góp phần hay không.
+- **(c) Kẹp targetW ở 1024:** **không kiểm chứng được.** Hai mẫu bị kẹp trong nhóm được theo dõi (`long_line_004`, `long_line_006`, hệ số nén 1.16 và 1.03) lại thuộc ba nhãn dài nhất (136, 137 và 137 ký tự). Vì vậy kẹp và độ dài bị trùng lặp, không thể tách hai yếu tố này từ dữ liệu hiện có. Mẫu `long_line_003` không bị kẹp (1018) vẫn mất câu thứ 2, nên kẹp không phải điều kiện đủ, nhưng không kết luận được nó có góp phần hay không.
 - **Lỗi thay chữ trên mẫu clear** (`clear_006`, `clear_008`, `clear_011`): là lỗi chọn ký tự của decoder (ví dụ `hoàng` → `hoàn`), không phải lỗi phát hiện chữ. Beam search có thể thay đổi các lựa chọn này, nhưng chưa có thí nghiệm nào kiểm chứng.
 - Giới hạn: chỉ theo dõi 3 mẫu mỗi nhóm (đúng yêu cầu tối thiểu). Số hộp được kiểm tra cho toàn bộ 165 mẫu qua `line_count` trong results JSON, không phải qua theo dõi từng hộp.
 
@@ -187,7 +203,7 @@ Thứ tự đề xuất, **đây là các giả thuyết chưa kiểm chứng**,
 2. **Task 4 (chống nghiêng) sau.** Giả thuyết: chống nghiêng cải thiện `tilt_5` theo WER. Cách kiểm tra: đo WER của `tilt_5` trước và sau; CER không đủ để kết luận ở n = 24.
 3. **Task 6 (beam search) cuối.** Chưa có bằng chứng về việc beam search có sửa được cắt cụt hay không. Ba ca thay chữ trong nhóm clear là ứng viên để kiểm tra, nhưng chưa thử nghiệm. Greedy chọn `<eos>` khi logit của nó cao nhất ở bước đó; beam search giữ nhiều chuỗi và có thể đi theo đường khác, nên kết quả chưa thể suy ra trước.
 
-Các sửa đổi so với bản trước: (1) số "43 font" và "71 font chữ in đạt yêu cầu" trong bản cũ không có lệnh đếm đi kèm; bản này có lệnh đếm đầy đủ (`336 71 24`). (2) Ghi chú cũ "`long_line` có nội dung khác ở 20/37 chỉ số" là đúng với bộ cũ; bộ mới `long_line` là các câu paired nối lại. (3) Ghi chú cũ "phần lớn lỗi xóa nằm trong ảnh chữ hoa" là **sai**: 5.3% lỗi xóa chữ cái nằm trong nhãn chữ hoa. (4) Bảng 10 mẫu clear nay có đủ 10 dòng từ script. (5) Mục "mũ" trong ghi chú nhãn đã sửa: nhãn `missing diacritics` chỉ là dấu thanh.
+Các sửa đổi so với bản trước: (1) số "43 font" và "71 font chữ in đạt yêu cầu" trong bản cũ không có lệnh đếm đi kèm; bản này có lệnh đếm đầy đủ (`336 71 24`). (2) Ghi chú cũ "`long_line` có nội dung khác ở 20/37 chỉ số" là đúng với bộ cũ; bộ mới `long_line` là các câu paired nối lại. (3) Ghi chú cũ "phần lớn lỗi xóa nằm trong ảnh chữ hoa" là **sai**: 5.3% ký tự bị xóa (5.1% nếu chỉ tính chữ cái) nằm trong nhãn chữ hoa. (4) Bảng 10 mẫu clear nay có đủ 10 dòng từ script. (5) Mục "mũ" trong ghi chú nhãn đã sửa: nhãn `missing diacritics` chỉ là dấu thanh.
 
 ## Chống nghiêng
 
@@ -227,13 +243,14 @@ Tilt_2 cụ thể: tổng ký tự lỗi từ 2 lên 14 trên 1096 ký tự tham
 - tilt_5 (24 ảnh): sai số tuyệt đối trung bình 0.42°, lớn nhất 5.00°; đúng dấu 22, sai dấu 0, ước lượng 0 (không xoay) 2.
 - clear, dim, grid, blur (96 ảnh) và long_line (8 ảnh): xoay 0 ảnh, mọi ước lượng bằng 0.0.
 
-Thời gian thêm (đo riêng trên 152 ảnh, một lần chạy, máy có nhiễu): ước lượng khoảng 8-13 ms mỗi ảnh; ảnh clear (không xoay) tăng khoảng 12 ms, ảnh tilt_2 khoảng 50 ms, ảnh tilt_5 khoảng 105 ms (gồm cả xoay). Tổng `total_ms` của hai lần chạy không so sánh được: ảnh `clear` không xoay cũng tăng từ 1105 lên 1765 ms, nên chênh lệch đó là nhiễu của máy.
+Thời gian thêm, theo `preprocess_ms` ghi trong cùng lần chạy (152 ảnh, so với `out/gate-guard/a16`, một lần chạy, máy có nhiễu): ảnh clear 22.6 → 45.9 ms; trung bình 152 ảnh 25.3 → 65.3 ms; tilt_2 30.7 → 84.9 ms; tilt_5 37.4 → 139.4 ms (gồm cả xoay). Tổng `total_ms` của hai lần chạy không so sánh được: ảnh `clear` không xoay cũng tăng từ 1105 lên 1765 ms, nên chênh lệch đó là nhiễu của máy.
 
 Kết luận có giới hạn:
 - Typeset để lại ít chỗ cải thiện: tilt_2 đã 0.18% và clear đã 1.64%. Số liệu này là proxy in sẵn, không phải chữ viết tay.
 - n = 24 mỗi điều kiện rất nhiễu. Tilt_2 tăng 12 ký tự lỗi trên 1096 là đủ để đổi tỷ lệ gần 1.1 điểm. Tilt_5 giảm cũng dựa trên cùng cỡ mẫu.
 - Không có bằng chứng nào về chữ viết tay thật. Không được kết luận chống nghiêng cải thiện chữ viết tay.
 - Ngưỡng xoay cao hơn (ví dụ >= 3°) có thể tránh được regression tilt_2 nhưng chưa thử. Thử nghiệm này nằm ngoài cổng đã định và cần một cổng mới trước khi port.
+- Hướng thử chưa làm (ý kiến của người điều phối, không phải kết luận): xoay một lần duy nhất, không nội suy hai lần, để tránh làm hỏng `tilt_2`. `tilt_5` cải thiện mạnh nên có thể đáng thử, nhưng cần một cổng mới và dữ liệu điện thoại thật trước khi làm.
 
 ## Cắt dòng dài
 
@@ -262,8 +279,10 @@ Quyết định: **CHẤP NHẬN maxAspect = 16.**
 - **a12 có guard**: không đổi dự đoán paired nào so với đối chứng a0; `tilt_2` trở lại 0.18%; paired 1.89%; long_line 23.54%. Guard đã loại chuỗi chạy quá dài (xem mục Giới hạn).
 - **Quy tắc cổng và lựa chọn cuối (phán quyết của người điều phối, giữ nguyên văn):**
   > The rule as written ("lowest long_line CER among passing values") would now pick 12 (23.54 vs 24.11, 0.57 pt, on 8 images). The controller keeps maxLineAspect = 16 because the gap is within noise at n=8, and 16 cuts fewer lines on real handwriting (more conservative, a12 splits more lines); the A/B switch `--dart-define=OCR_MAX_LINE_ASPECT=12` lets the phone tester compare. Cost if wrong: ~0.57 pt higher long_line CER on the synthetic set.
+- Lưu ý về phán quyết trên: cụm "cuts fewer lines on real handwriting" là suy đoán, chưa đo trên chữ viết tay thật.
 - a16 và a24 không làm thay đổi điều kiện paired nào. Trong số đạt cổng, a16 có long_line thấp hơn (24.11% so với 25.60%).
 - Lưu ý: long_line chỉ có 8 mẫu, nên 24.11% chưa đủ tin cậy để kết luận; số này là con số đo được, không phải CER chữ viết tay.
+- Khoảng cách 0.57 điểm giữa a12 và a16 (cả hai có guard) là 5 lỗi ký tự trên 875 ký tự tham chiếu: `long_line_004` (4 lỗi, CER 2.9% → 0.0%) và `long_line_007` (1 lỗi, 0.7% → 0.0%). Sáu mẫu long_line còn lại và toàn bộ 144 mẫu paired giống hệt nhau. Một lỗi ký tự tương đương khoảng 0.11 điểm, nên chênh lệch này là nhiễu ở cỡ mẫu này.
 
 Độ dài dự đoán so với nhãn, `long_line`, ký tự sau chuẩn hóa:
 
@@ -283,7 +302,7 @@ Kết luận có giới hạn: cắt dòng tại khoảng trống làm tăng đ�
 
 - Ứng dụng Dart: `OcrPipelineOptions.maxLineAspect` mặc định là 16 (cổng đã chấp nhận). Tắt bằng `--dart-define=OCR_MAX_LINE_ASPECT=0`.
 - Trình đo Python: mặc định `--max-line-aspect` vẫn là 0 để tái lập baseline. Để đo đúng cấu hình ứng dụng, truyền `--max-line-aspect 16`.
-- Bảo vệ đoạn cắt quá nhỏ (guard, cả Python và Dart): một lần cắt bị từ chối nếu một trong hai mảnh rộng dưới 2 × chiều cao hộp. Khoảng trống vẫn được đo trên toàn bộ dải trống liên tục. Hộp có `width <= maxAspect × height` được trả về ngay, không quét cột.
+- Bảo vệ đoạn cắt quá nhỏ (guard, cả Python và Dart): vị trí cắt bị kẹp (clamp) vào khoảng [trái + 2 × chiều cao, phải − 2 × chiều cao] của hộp; khoảng trống nằm hoàn toàn ngoài khoảng này bị bỏ qua. Nhờ vậy mỗi mảnh rộng ít nhất 2 × chiều cao hộp. Khoảng trống vẫn được đo trên toàn bộ dải trống liên tục. Hộp có `width <= maxAspect × height` được trả về ngay, không quét cột.
 - Đo lại với guard (cùng bộ trọng số, cùng manifest `out/gate/manifest-gate.json`, log `out/gate-guard/run-a16.log`): a16 **giống hệt** bản không có guard trên mọi điều kiện (paired 1.89%, long_line 24.11%, không dự đoán paired nào đổi so với đối chứng a0). Guard không đổi kết quả của bộ đo này ở mức 16. Kết quả cổng không đổi, nên mặc định 16 được giữ.
 - a12 đo lại với guard (`out/gate-guard/a12/results_guard-a12.json`, 152 mục, 0 lỗi): Micro-CER clear 1.64, tilt_2 0.18, tilt_5 3.38, dim 1.64, grid 1.28, blur 3.19; paired 1.89; long_line 23.54. Số bước theo ảnh: tối đa 140, trung bình 48.6, 3 ảnh từ 120 trở lên (cùng bộ với a16 có guard).
 
@@ -294,7 +313,7 @@ Kết luận có giới hạn: cắt dòng tại khoảng trống làm tăng đ�
 - `a12` làm hỏng `tilt_2` (0.18% lên 35.31%). Chưa điều tra nguyên nhân.
 - Lệch parity Dart/Python (chưa sửa trong Task này, nằm ngoài phạm vi): `cleanDark` của Dart trên `long_line.png` khác Python ở 306 ô (lệch tối đa 169). Nguyên nhân đã xác định ở mức bộ lọc lấy mẫu lại: bước thu nhỏ ảnh gốc 3681x122 về work 1280x42 đã khác (8281 pixel, lệch tối đa 37 so với PIL `BILINEAR`); PIL `BICUBIC` là gần nhất nhưng vẫn khác 2409 pixel, nên chưa tái tạo đúng bộ lọc của Dart. Sửa cần thay đổi tiền xử lý dùng chung cho mọi ảnh, nên để riêng.
 - **Chuỗi chạy quá dài (runaway), a12 không có guard.** `tilt_2_007`, `tilt_2_013`, `tilt_2_014` giải mã đúng câu rồi tiếp tục bằng `2.000.000.0000.00000...` cho đến trần 128 bước. Số bước theo ảnh: 172, 171, 176 so với 45, 43, 49 ở a0 (CER 2.7-3.1%). Đây là mẫu lỗi cần có guard. Mức 16 không có ảnh nào chạy quá dài kiểu này trên bộ đo này.
-- **Số bước ở a16 (có và không có guard, kết quả giống hệt).** Tối đa 140. Trung bình 48.6 tính trên cả 152 bản ghi; riêng 8 ảnh `long_line` là 87.2. Có 3 ảnh từ 120 trở lên (`long_line_004`, `006`, `007`). Số bước được ghi theo ảnh, tổng các mảnh, nên không biết mảnh nào chạm trần 128. Bằng chứng CER cho thấy không cắt cụt: `long_line_004` dự đoán 139 ký tự so với nhãn 137 (CER 2.9%), không có dấu hiệu bị cắt.
+- **Số bước ở a16 (có và không có guard, kết quả giống hệt).** Tối đa 140. Trung bình 48.6 tính trên cả 152 bản ghi; riêng 8 ảnh `long_line` là 87.2. Có 3 ảnh từ 120 trở lên (`long_line_004`, `006`, `007`). Số bước được ghi theo ảnh, tổng các mảnh, nên không biết mảnh nào chạm trần 128. Bằng chứng CER cho thấy không cắt cụt: `long_line_004` dự đoán 139 ký tự so với nhãn 136 (CER 2.9%), không có dấu hiệu bị cắt.
 - **Giới hạn mẫu.** Bộ đo chỉ có 8 ảnh `long_line`. Ở 16 không có dự đoán paired nào đổi (ở 12 không guard có 3 đổi; ở 12 có guard không đổi dự đoán paired nào). Không có chữ viết tay thật trong bộ đo. Quyết định bật mặc định dựa trên 8 ảnh `long_line`, nên đây là rủi ro cần kiểm tra thêm.
 - **Rủi ro mặc định bật.** Cần kiểm tra trên điện thoại với chữ viết tay thật, so sánh A/B: bật mặc định và tắt bằng `--dart-define=OCR_MAX_LINE_ASPECT=0`.
 - **Dấu cách thừa ở ranh giới mảnh.** `long_line_004` ở a16 ra `... vắng khách . Giữa ...`. Dấu cách này do ghép hai mảnh tạo ra trước dấu chấm. Ghép mảnh chưa cân nhắc dấu câu. Không sửa trong Task này.
@@ -377,7 +396,7 @@ Ngày: 09/12/2026. Nhánh `feat/ocr-07-cai-thien-nhan-dien`. Mã kiểm thử: `
 
 Ngưỡng khởi tạo phiên của sản phẩm là 20 s (`vietocr_onnx_engine.dart`, `_createSession`, `.timeout(sessionInitTimeout)`, khoảng dòng 191). `lib/main.dart` gắn `MlKitPhotoTextRecognizer` làm fallback, và `VietOcrPhotoTextRecognizer` chuyển sang ML Kit khi gặp BẤT KỲ lỗi nào (`vietocr_photo_text_recognizer.dart`, khoảng dòng 185-190). Trên máy ảo x86_64, lần khởi động nguội đã vượt 20 s một lần (run3, log có `Falling back due to error`; trong test không có ML Kit nên lỗi được ném ra), và `clear` ở run4 mất 23.7 s tổng cộng.
 
-Hệ quả: trên điện thoại thật, nếu một lần khởi động nguội vượt 20 s, OCR sẽ CHUYỂN SANG ML KIT MÀ KHÔNG BÁO LỖI cho người dùng. Người phụ trách phải đo thời gian khởi tạo nguội trên điện thoại thật và theo dõi dòng log `[VietOcr] Falling back due to error` (`vietocr_photo_text_recognizer.dart`, khoảng dòng 186) trước khi tin kết quả. Hiện app không in `[VietOcrMetrics]`, vì `lib/main.dart` không truyền `onMetrics`. Dòng `[VietOcrMetrics] ... fallback=...` chỉ xuất hiện khi test hoặc mã gọi đã nối `onMetrics`, như integration test này. Controller sẽ nối `onMetrics` trong `main.dart` ở một task sau. Test đặt `sessionInitTimeout` 2 phút để đo pipeline, nên khác với mặc định của sản phẩm. Kết quả test không chứng minh điều gì về mặc định 20 s.
+Hệ quả: trên điện thoại thật, nếu một lần khởi động nguội vượt 20 s, OCR sẽ CHUYỂN SANG ML KIT MÀ KHÔNG BÁO LỖI cho người dùng. Người phụ trách phải đo thời gian khởi tạo nguội trên điện thoại thật và theo dõi dòng log `[VietOcr] Falling back due to error` (`vietocr_photo_text_recognizer.dart`, khoảng dòng 186) trước khi tin kết quả. Trong bản debug (`flutter run`), app đã in `[VietOcrMetrics]` qua nhánh `kDebugMode` của `VietOcrPhotoTextRecognizer`. Bản release và profile không in cho đến khi `lib/main.dart` truyền `onMetrics: logOcrMetrics` (commit `e9ebcf5`). Sau commit này, dòng log in ở mọi chế độ build. Chưa kiểm chứng trên điện thoại thật. Test đặt `sessionInitTimeout` 2 phút để đo pipeline, nên khác với mặc định của sản phẩm. Kết quả test không chứng minh điều gì về mặc định 20 s.
 
 ### Máy ảo
 
