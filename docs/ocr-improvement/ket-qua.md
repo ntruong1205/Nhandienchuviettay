@@ -366,3 +366,36 @@ python -c "import numpy as np, onnxruntime as ort; d=ort.InferenceSession('asset
 - Batch động: chạy được với batch 2 (`memory` và `tokens` ghép đôi), hai hàng đầu ra bằng nhau khi đầu vào bằng nhau.
 - Encoder: đầu vào `image` float32 `[batch, 3, 32, width]`, đầu ra `memory` float32 `[seq_len, batch, 256]`.
 - Mã hiện tại (`_recognize_line`) gọi decoder với toàn bộ tiền tố mỗi bước (không có KV cache), và đọc `reshape(-1, 233)[-1]`.
+
+## Emulator
+
+Ngày: 09/12/2026. Nhánh `feat/ocr-07-cai-thien-nhan-dien`. Lệnh: `flutter test integration_test --no-pub -d emulator-5554`. Mã kiểm thử: `integration_test/ocr_pipeline_test.dart`.
+
+**Không đại diện cho điện thoại thật.** Máy ảo x86_64 chạy ONNX Runtime trên CPU, thời gian dưới đây chỉ có tính định hướng và chỉ là một lần chạy (n = 1, chưa có lượt khởi động nóng).
+
+- Máy ảo: AVD `trananhquan_api36`, Android 16 (API 36), ABI `x86_64` (image google_apis, `sdk_gphone64_x86_64`). Máy không có AVD arm64 nên không thử được ABI arm64.
+- Khởi động: `flutter emulators --launch trananhquan_api36`, `sys.boot_completed=1` sau khoảng 140 s.
+- Lỗi cài đặt gặp phải: lần cài đầu (`flutter test` và `adb install`) thất bại. `pm install` báo `NullPointerException` tại `StorageManager.getVolumes()` trong system server của máy ảo, và dung lượng `/data` còn trống (4.7 GB). Đây là lỗi phía máy ảo, không phải lỗi của ứng dụng. Khởi động lại máy ảo (`adb reboot`, khoảng 70 s) rồi cài được APK. Không sửa code sản phẩm. Lần chạy đầu này không chạy test nào.
+- Kết quả sau khi khởi động lại: `All tests passed!` (4/4 test, gồm `computeCer` và ảnh trắng). Tổng thời gian `flutter test` 3 phút 42 giây, trong đó build APK debug 109 s và cài 25 s.
+
+| Ảnh | Wall-clock | CER (so với `expected.json`) | `[VietOcrMetrics]` total / lines / steps |
+| --- | ---: | ---: | --- |
+| `clear.png` | 24 829 ms | 20.00% | 24 800 ms / 1 / 49 |
+| `tilt_3.png` | 11 526 ms | 31.73% | 11 472 ms / 3 / 137 |
+| `long_line.png` | 9 120 ms | 1.21% | 9 120 ms / 1 / 168 |
+| trắng 512×256 (sinh trong test) | không đo riêng | `''` (không ném lỗi) | 260 ms / 0 / 0 |
+
+Dòng log nguyên văn:
+
+```
+[VietOcrMetrics] total=24800ms pre=2528ms det=2924ms box=372ms enc=599ms dec=3107ms rec=18970ms lines=1 steps=49 fallback=false
+[VietOcrMetrics] total=11472ms pre=535ms det=253ms box=22ms enc=1381ms dec=9241ms rec=10660ms lines=3 steps=137 fallback=false
+[VietOcrMetrics] total=9120ms pre=246ms det=64ms box=0ms enc=1119ms dec=7641ms rec=8808ms lines=1 steps=168 fallback=false
+[VietOcrMetrics] total=260ms pre=129ms det=129ms box=1ms enc=0ms dec=0ms rec=0ms lines=0 steps=0 fallback=false
+```
+
+Ghi chú:
+- Ảnh `clear` là lượt đầu của phiên, nên thời gian có thể gồm chi phí khởi tạo phiên ONNX. Log hiện tại không tách riêng được phần này.
+- CER trong bảng là số đo nhanh trên ba fixture, không thay thế benchmark desktop. Ngưỡng của test là 0.5 và chỉ dùng để bắt hỏng hóc lớn.
+- Cấu hình: `OcrPipelineOptions()` mặc định (`deskew=false`, `maxLineAspect=16`, `beamWidth=1`), `useIsolate` bật, không có fallback ML Kit (lỗi được ném ra thay vì bị che).
+- Asset: `test/fixtures/ocr/` được khai báo trong `pubspec.yaml` chỉ để `rootBundle` đọc được ảnh và `expected.json` trên thiết bị. Bản APK release cũng sẽ chứa khoảng 130 KB dữ liệu này.

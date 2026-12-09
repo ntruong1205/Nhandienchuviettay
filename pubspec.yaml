@@ -20,6 +20,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   flutter_lints: ^6.0.0
 
 flutter:
@@ -32,3 +34,5 @@ flutter:
     - assets/models/ocr/vietocr_encoder_fp16.onnx
     - assets/models/ocr/vietocr_decoder_fp16.onnx
     - assets/models/ocr/vietocr_vocab.txt
+    # Ảnh mẫu và expected.json cho integration_test trên thiết bị (rootBundle).
+    - test/fixtures/ocr/
