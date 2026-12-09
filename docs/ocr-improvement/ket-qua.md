@@ -493,7 +493,7 @@ Mục đích: làm theo đúng [hướng dẫn tích hợp trong README](../../R
 
 Môi trường: Flutter 3.50.1 (stable). `flutter create --platforms=android` tạo app `host_ocr_app` với `sdk: ^3.14.0`, AGP 9.3.1 (`android/settings.gradle.kts`), Gradle 9.5.0 (`gradle-wrapper.properties`), và `minSdk = flutter.minSdkVersion` (24 theo `FlutterExtension.kt`). Thư mục thử nằm ngoài repo và không được commit.
 
-Đã làm theo README:
+Làm theo README, trừ bước 3 (model): không chạy setup script, chép file có sẵn trong working tree:
 
 - Sao chép `lib/handwriting_ocr.dart`, toàn bộ `lib/app/` và bốn thư mục `lib/features/{recognition,spelling,live_ocr,translation}/`.
 - Thêm tám dependency. Phiên bản đã resolve: `camera` 0.12.2, `flutter_onnxruntime` 1.10.0, `google_mlkit_document_scanner` 0.7.2, `google_mlkit_text_recognition` 1.0.3, `google_mlkit_translation` 1.0.3, `image` 4.13.1, `image_picker` 1.2.4, `unorm_dart` 0.3.4.
@@ -506,7 +506,8 @@ Kết quả lệnh:
 - `flutter pub get`: thoát 0.
 - `flutter analyze`: 0 lỗi, 9 info (`package:flutter/material.dart` bị đánh dấu deprecated), thoát 1 vì info mặc định là fatal. Sau khi thêm đoạn mã README: 0 lỗi, 10 info.
 - `flutter analyze --no-fatal-infos`: thoát 0.
-- `flutter build apk --debug --split-per-abi --android-skip-build-dependency-validation`: thoát 0 (`BUILD_EXIT=0`), ra `app-armeabi-v7a-debug.apk`, `app-arm64-v8a-debug.apk` và `app-x86_64-debug.apk`. Trong APK, asset nằm đúng khóa `assets/models/...`. Manifest debug đã gộp `CAMERA`, `RECORD_AUDIO`, `INTERNET`, `ACCESS_NETWORK_STATE`.
+- `flutter build apk --debug --split-per-abi --android-skip-build-dependency-validation`: thoát 0 (`BUILD_EXIT=0`), ra `app-armeabi-v7a-debug.apk`, `app-arm64-v8a-debug.apk` và `app-x86_64-debug.apk`. Trong APK, asset nằm đúng khóa `assets/models/...`. Manifest debug đã gộp `CAMERA`, `RECORD_AUDIO`, `WRITE_EXTERNAL_STORAGE` (từ plugin camera, `maxSdkVersion` 28), `INTERNET`, `ACCESS_NETWORK_STATE`, và `READ_EXTERNAL_STORAGE` (không plugin nào trong pub cache khai báo; nguồn chưa xác định).
+- App thử, khi thiếu file `spelling_best_int8.onnx` đã khai báo làm asset: `flutter build bundle --debug` thoát 1 với `No file or variants found for asset: assets/models/spelling_best_int8.onnx`. Build lại sau khi khôi phục file chưa chạy.
 - App thử thứ hai dùng `path:` dependency tới repo này, chỉ chạy `flutter build bundle --debug` (thoát 0). Model chỉ có khóa `packages/nhandienchuviettay/assets/...`, không có `assets/models/...`. Vì vậy `path:` dependency không dùng được với code hiện tại. Đây là kết quả build bundle, chưa chạy trên thiết bị.
 
 Lỗi và cách xử lý:
