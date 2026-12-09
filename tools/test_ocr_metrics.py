@@ -1,12 +1,75 @@
+import unicodedata
 import unittest
 
 from ocr_metrics import (
+    VIETNAMESE_LETTERS,
     compute_cer,
     compute_wer,
     edit_distance,
     normalize_vi_text,
+    strip_tone,
     summarize_records,
+    vietnamese_char_report,
 )
+
+
+class TestVietnameseLetters(unittest.TestCase):
+    def test_vietnamese_letters_has_178_nfc_single_code_points(self):
+        self.assertEqual(len(VIETNAMESE_LETTERS), 178)
+        self.assertEqual(len(set(VIETNAMESE_LETTERS)), 178)
+        self.assertEqual(unicodedata.normalize("NFC", VIETNAMESE_LETTERS), VIETNAMESE_LETTERS)
+        for ch in VIETNAMESE_LETTERS:
+            self.assertEqual(unicodedata.combining(ch), 0, ch)
+        self.assertEqual(sum(1 for ch in VIETNAMESE_LETTERS if ch.islower()), 89)
+        self.assertEqual(sum(1 for ch in VIETNAMESE_LETTERS if ch.isupper()), 89)
+
+    def test_strip_tone_keeps_hat_horn_and_breve(self):
+        self.assertEqual(strip_tone("ấ"), "â")
+        self.assertEqual(strip_tone("ọ"), "o")
+        self.assertEqual(strip_tone("ớ"), "ơ")
+        self.assertEqual(strip_tone("ắ"), "ă")
+        self.assertEqual(strip_tone("đ"), "đ")
+        self.assertEqual(strip_tone("a"), "a")
+
+
+class TestVietnameseCharReport(unittest.TestCase):
+    def test_report_counts_tone_only_error(self):
+        report = vietnamese_char_report([("học sinh", "hoc sinh")])
+        self.assertEqual(report["per_char"]["ọ"]["total"], 1)
+        self.assertEqual(report["per_char"]["ọ"]["correct"], 0)
+        self.assertEqual(report["tone_only_error_rate"], 1 / 1)
+        self.assertEqual(report["confusions"][0], {"ref": "ọ", "hyp": "o", "count": 1})
+
+    def test_report_distinguishes_hat_from_tone(self):
+        tone = vietnamese_char_report([("câu", "cầu")])
+        self.assertEqual(tone["tone_only_error_rate"], 1 / 1)
+        self.assertEqual(tone["diacritic_error_rate"], 1 / 1)
+
+        hat = vietnamese_char_report([("câu", "cau")])
+        self.assertEqual(hat["tone_only_error_rate"], 0.0)
+        self.assertEqual(hat["diacritic_error_rate"], 1 / 1)
+
+    def test_report_ignores_ascii_in_per_char_denominator_of_diacritic_rate(self):
+        report = vietnamese_char_report([("abc", "abc")])
+        self.assertEqual(report["diacritic_error_rate"], 0.0)
+        self.assertEqual(report["tone_only_error_rate"], 0.0)
+
+    def test_report_normalizes_nfd_input(self):
+        ref = "Hòa bình tiếng Việt"
+        hyp_nfd = unicodedata.normalize("NFD", ref)
+        report = vietnamese_char_report([(ref, hyp_nfd)])
+        for stats in report["per_char"].values():
+            self.assertEqual(stats["recall"], 1.0)
+
+    def test_report_sorts_confusions_and_limits_top_n(self):
+        report = vietnamese_char_report(
+            [("ạạạ b", "a a c"), ("ế", "e")], top_confusions=2
+        )
+        self.assertEqual(len(report["confusions"]), 2)
+        self.assertGreaterEqual(
+            report["confusions"][0]["count"], report["confusions"][1]["count"]
+        )
+        self.assertEqual(report["confusions"][0]["ref"], "ạ")
 
 
 class TestOcrMetrics(unittest.TestCase):

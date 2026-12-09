@@ -239,3 +239,170 @@ def summarize_records(records: list[dict]) -> dict:
             for cond, group_recs in sorted(by_cond_map.items())
         },
     }
+
+# Per-character Vietnamese metrics ---------------------------------------------
+
+# 12 nguyên âm (a ă â e ê i o ô ơ u ư y) ở dạng tổ hợp NFD; NFC được tạo bằng unicodedata.
+_VOWEL_BASES_NFD: tuple[str, ...] = (
+    "a",
+    "ă",
+    "â",
+    "e",
+    "ê",
+    "i",
+    "o",
+    "ô",
+    "ơ",
+    "u",
+    "ư",
+    "y",
+)
+# 17 phụ âm, gồm đ (không phân rã được nên dùng ký tự U+0111).
+_CONSONANTS: tuple[str, ...] = (
+    "b",
+    "c",
+    "d",
+    "đ",
+    "g",
+    "h",
+    "k",
+    "l",
+    "m",
+    "n",
+    "p",
+    "q",
+    "r",
+    "s",
+    "t",
+    "v",
+    "x",
+)
+# Không dấu, sắc, huyền, hỏi, ngã, nặng.
+_TONE_MARKS: tuple[str, ...] = ("", "́", "̀", "̉", "̃", "̣")
+_TONE_COMBINING: frozenset[str] = frozenset(_TONE_MARKS[1:])
+_BASE_OVERRIDES: dict[str, str] = {"đ": "d", "Đ": "D"}
+
+
+def _build_vietnamese_letters() -> str:
+    lower = [
+        unicodedata.normalize("NFC", base + tone)
+        for base in _VOWEL_BASES_NFD
+        for tone in _TONE_MARKS
+    ]
+    lower.extend(unicodedata.normalize("NFC", cons) for cons in _CONSONANTS)
+    upper = [unicodedata.normalize("NFC", ch.upper()) for ch in lower]
+    return "".join(lower + upper)
+
+
+VIETNAMESE_LETTERS: str = _build_vietnamese_letters()
+
+
+def strip_tone(ch: str) -> str:
+    """Remove the five Vietnamese tone marks, keeping hat, breve, horn and stroke."""
+    decomposed = unicodedata.normalize("NFD", ch)
+    kept = "".join(c for c in decomposed if c not in _TONE_COMBINING)
+    return unicodedata.normalize("NFC", kept)
+
+
+def _base_letter(ch: str) -> str:
+    decomposed = unicodedata.normalize("NFD", ch)
+    base = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return _BASE_OVERRIDES.get(base, base)
+
+
+def _is_diacritic_letter(ch: str) -> bool:
+    return not ch.isascii() and ch.isalpha()
+
+
+def _align_chars(ref: str, hyp: str) -> list[tuple[str | None, str | None]]:
+    """Levenshtein alignment on characters; None marks a deletion or insertion gap."""
+    n, m = len(ref), len(hyp)
+    dp = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        dp[i][0] = i
+    for j in range(m + 1):
+        dp[0][j] = j
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            cost = 0 if ref[i - 1] == hyp[j - 1] else 1
+            dp[i][j] = min(dp[i - 1][j - 1] + cost, dp[i - 1][j] + 1, dp[i][j - 1] + 1)
+
+    ops: list[tuple[str | None, str | None]] = []
+    i, j = n, m
+    while i > 0 or j > 0:
+        if i > 0 and j > 0 and dp[i][j] == dp[i - 1][j - 1] + (
+            0 if ref[i - 1] == hyp[j - 1] else 1
+        ):
+            ops.append((ref[i - 1], hyp[j - 1]))
+            i -= 1
+            j -= 1
+        elif i > 0 and dp[i][j] == dp[i - 1][j] + 1:
+            ops.append((ref[i - 1], None))
+            i -= 1
+        else:
+            ops.append((None, hyp[j - 1]))
+            j -= 1
+    ops.reverse()
+    return ops
+
+
+def vietnamese_char_report(
+    pairs: Sequence[tuple[str, str]],
+    top_confusions: int = 20,
+) -> dict:
+    """Per-character recall, diacritic and tone-only error rates, and top confusions.
+
+    ``pairs`` holds (reference, hypothesis). Both sides are NFC-normalized and
+    aligned per pair with a traced Levenshtein alignment on characters.
+    """
+    per_char: dict[str, dict] = {}
+    confusion_counts: dict[tuple[str, str], int] = {}
+    diacritic_total = 0
+    diacritic_errors = 0
+    tone_only_errors = 0
+
+    for ref, hyp in pairs:
+        ref_nfc = unicodedata.normalize("NFC", ref)
+        hyp_nfc = unicodedata.normalize("NFC", hyp)
+        for ref_ch, hyp_ch in _align_chars(ref_nfc, hyp_nfc):
+            if ref_ch is None:
+                continue  # insertion: no reference character to score
+            stats = per_char.setdefault(ref_ch, {"total": 0, "correct": 0, "recall": 0.0})
+            stats["total"] += 1
+            is_diacritic = _is_diacritic_letter(ref_ch)
+            if is_diacritic:
+                diacritic_total += 1
+            if hyp_ch == ref_ch:
+                stats["correct"] += 1
+                continue
+
+            key = (ref_ch, hyp_ch or "")
+            confusion_counts[key] = confusion_counts.get(key, 0) + 1
+            if (
+                is_diacritic
+                and hyp_ch is not None
+                and _base_letter(hyp_ch) == _base_letter(ref_ch)
+            ):
+                diacritic_errors += 1
+                if strip_tone(hyp_ch) == strip_tone(ref_ch):
+                    tone_only_errors += 1
+
+    for stats in per_char.values():
+        stats["recall"] = stats["correct"] / stats["total"]
+
+    ranked = sorted(confusion_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    confusions = [
+        {"ref": ref_ch, "hyp": hyp_ch, "count": count}
+        for (ref_ch, hyp_ch), count in ranked[: max(top_confusions, 0)]
+    ]
+
+    return {
+        "per_char": per_char,
+        "tone_only_error_rate": (
+            tone_only_errors / diacritic_total if diacritic_total else 0.0
+        ),
+        "diacritic_error_rate": (
+            diacritic_errors / diacritic_total if diacritic_total else 0.0
+        ),
+        "confusions": confusions,
+    }
