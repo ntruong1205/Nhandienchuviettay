@@ -438,6 +438,7 @@ def _suppress_contained_boxes(
 
 
 _INK_THRESHOLD = 35.0
+_MIN_PIECE_ASPECT = 2
 
 
 def split_wide_boxes(
@@ -455,12 +456,17 @@ def split_wide_boxes(
     A box with width > max_aspect * height is cut at a blank column (no ink in
     the box's full height) inside a blank run of at least 0.6 * height columns,
     nearest to the ideal equal division point. Pieces keep the box's top and
-    bottom. Boxes that cannot be cut are kept whole. max_aspect <= 0 is off.
+    bottom. Each piece is at least 2 x height wide, so tiny pieces (dots,
+    single strokes) are never produced. Boxes that cannot be cut are kept
+    whole. max_aspect <= 0 is off.
     """
     if max_aspect <= 0:
         return list(boxes)
     out: list[LineBox] = []
     for box in boxes:
+        if box.width <= max_aspect * box.height:
+            out.append(box)
+            continue
         r0 = box.top * det_h // work_h
         r1 = min(det_h, max(r0 + 1, -((-box.bottom * det_h) // work_h)))
         col_ink = (clean_dark[r0:r1, :] > _INK_THRESHOLD).any(axis=0)
@@ -481,6 +487,9 @@ def _split_box_at_gaps(box: LineBox, blank, max_aspect: int) -> list[LineBox]:
     ideal = box.left + w // n
     lo = box.left + 1
     hi = box.right - 1
+    min_piece = _MIN_PIECE_ASPECT * h
+    cut_lo = box.left + min_piece
+    cut_hi = box.right - min_piece
     best_cut: int | None = None
     best_dist = 0
     run_start: int | None = None
@@ -490,8 +499,10 @@ def _split_box_at_gaps(box: LineBox, blank, max_aspect: int) -> list[LineBox]:
             run_start = x
         elif not is_blank and run_start is not None:
             run_end = x - 1
-            if (run_end - run_start + 1) * 5 >= 3 * h:
-                cut = min(max(ideal, run_start), run_end)
+            a = max(run_start, cut_lo)
+            b = min(run_end, cut_hi)
+            if (run_end - run_start + 1) * 5 >= 3 * h and a <= b:
+                cut = min(max(ideal, a), b)
                 dist = abs(cut - ideal)
                 if best_cut is None or dist < best_dist:
                     best_cut, best_dist = cut, dist

@@ -520,8 +520,10 @@ abstract final class HandwritingImagePreprocessor {
   ///
   /// A box with width > maxAspect * height is cut at a blank column (no ink in
   /// the box's full height) inside a blank run of at least 0.6 * height columns,
-  /// nearest to the ideal equal division point. Pieces keep the box's top and
-  /// bottom. Boxes that cannot be cut are kept whole. maxAspect <= 0 is off.
+  /// nearest to the ideal equal division point. Each piece is at least
+  /// 2 * height wide, so tiny pieces (dots, single strokes) are never produced.
+  /// Pieces keep the box's top and bottom. Boxes that cannot be cut are kept
+  /// whole. maxAspect <= 0 is off.
   static List<LineBox> splitWideBoxes({
     required List<LineBox> boxes,
     required Float32List cleanDark,
@@ -536,6 +538,10 @@ abstract final class HandwritingImagePreprocessor {
     }
     final out = <LineBox>[];
     for (final box in boxes) {
+      if (box.width <= maxAspect * box.height) {
+        out.add(box);
+        continue;
+      }
       final r0 = (box.top * detHeight) ~/ workHeight;
       final r1 = math.min(
         detHeight,
@@ -560,6 +566,8 @@ abstract final class HandwritingImagePreprocessor {
     return out;
   }
 
+  static const int _minPieceAspect = 2;
+
   static List<LineBox> _splitBoxAtGaps(
     LineBox box,
     bool Function(int x) blank,
@@ -575,6 +583,9 @@ abstract final class HandwritingImagePreprocessor {
     final ideal = box.left + w ~/ n;
     final lo = box.left + 1;
     final hi = box.right - 1;
+    final minPiece = _minPieceAspect * h;
+    final cutLo = box.left + minPiece;
+    final cutHi = box.right - minPiece;
     int? bestCut;
     var bestDist = 0;
     int? runStart;
@@ -584,8 +595,10 @@ abstract final class HandwritingImagePreprocessor {
         runStart = x;
       } else if (!isBlank && runStart != null) {
         final runEnd = x - 1;
-        if ((runEnd - runStart + 1) * 5 >= 3 * h) {
-          final cut = math.min(math.max(ideal, runStart), runEnd);
+        final a = math.max(runStart, cutLo);
+        final b = math.min(runEnd, cutHi);
+        if ((runEnd - runStart + 1) * 5 >= 3 * h && a <= b) {
+          final cut = math.min(math.max(ideal, a), b);
           final dist = (cut - ideal).abs();
           if (bestCut == null || dist < bestDist) {
             bestCut = cut;

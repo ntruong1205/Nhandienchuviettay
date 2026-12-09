@@ -220,7 +220,7 @@ Quyết định: **CHẤP NHẬN maxAspect = 16.**
 
 Độ dài dự đoán so với nhãn, `long_line`, ký tự sau chuẩn hóa:
 
-| Cấu hình | Nhãn TB | Nhãn min-max | Dự đoán TB | Dự đoán min-max | Tỷ lệ TB (dự đoán / nhãn) | CER TB theo mẫu (%) |
+| Cấu hình | Nhãn TB | Nhãn min-max | Dự đoán TB | Dự đoán min-max | Tỷ lệ của trung bình (dự đoán / nhãn) | CER TB theo mẫu (%) |
 | --- | ---: | --- | ---: | --- | ---: | ---: |
 | a0 | 109.4 | 90-137 | 58.9 | 46-75 | 0.54 | 47.4 |
 | a16 | 109.4 | 90-137 | 86.1 | 50-139 | 0.79 | 27.9 |
@@ -236,6 +236,9 @@ Kết luận có giới hạn: cắt dòng tại khoảng trống làm tăng đ�
 
 - Ứng dụng Dart: `OcrPipelineOptions.maxLineAspect` mặc định là 16 (cổng đã chấp nhận). Tắt bằng `--dart-define=OCR_MAX_LINE_ASPECT=0`.
 - Trình đo Python: mặc định `--max-line-aspect` vẫn là 0 để tái lập baseline. Để đo đúng cấu hình ứng dụng, truyền `--max-line-aspect 16`.
+- Bảo vệ đoạn cắt quá nhỏ (guard, cả Python và Dart): một lần cắt bị từ chối nếu một trong hai mảnh rộng dưới 2 × chiều cao hộp. Khoảng trống vẫn được đo trên toàn bộ dải trống liên tục. Hộp có `width <= maxAspect × height` được trả về ngay, không quét cột.
+- Đo lại với guard (cùng bộ trọng số, cùng manifest `out/gate/manifest-gate.json`, log `out/gate-guard/run-a16.log`): a16 **giống hệt** bản không có guard trên mọi điều kiện (paired 1.89%, long_line 24.11%, không dự đoán paired nào đổi so với đối chứng a0). Guard không đổi kết quả của bộ đo này ở mức 16. Kết quả cổng không đổi, nên mặc định 16 được giữ.
+- a12 đo lại với guard: Chưa chạy xong (tiến trình `out/gate-guard/a12` còn chạy khi kết thúc Task, xem `out/gate-guard/status.txt`). Không có số liệu a12 có guard trong tài liệu này.
 
 ### Giới hạn
 
@@ -243,6 +246,11 @@ Kết luận có giới hạn: cắt dòng tại khoảng trống làm tăng đ�
 - `long_line_000` đến `003` không bị cắt ở 16 (dự đoán giữ nguyên 50-55 ký tự). Chưa điều tra nguyên nhân.
 - `a12` làm hỏng `tilt_2` (0.18% lên 35.31%). Chưa điều tra nguyên nhân.
 - Lệch parity Dart/Python (chưa sửa trong Task này, nằm ngoài phạm vi): `cleanDark` của Dart trên `long_line.png` khác Python ở 306 ô (lệch tối đa 169). Nguyên nhân đã xác định ở mức bộ lọc lấy mẫu lại: bước thu nhỏ ảnh gốc 3681x122 về work 1280x42 đã khác (8281 pixel, lệch tối đa 37 so với PIL `BILINEAR`); PIL `BICUBIC` là gần nhất nhưng vẫn khác 2409 pixel, nên chưa tái tạo đúng bộ lọc của Dart. Sửa cần thay đổi tiền xử lý dùng chung cho mọi ảnh, nên để riêng.
+- **Chuỗi chạy quá dài (runaway), a12 không có guard.** `tilt_2_007`, `tilt_2_013`, `tilt_2_014` giải mã đúng câu rồi tiếp tục bằng `2.000.000.0000.00000...` cho đến trần 128 bước. Số bước theo ảnh: 172, 171, 176 so với 45, 43, 49 ở a0 (CER 2.9-3.1%). Đây là mẫu lỗi cần có guard. Mức 16 không có ảnh nào chạy quá dài kiểu này trên bộ đo này.
+- **Số bước ở a16 (không guard).** Tối đa 140, trung bình 48.6, 3 ảnh từ 120 trở lên (`long_line_004`, `006`, `007`). Số bước được ghi theo ảnh, tổng các mảnh, nên không biết mảnh nào chạm trần 128.
+- **Giới hạn mẫu.** Bộ đo chỉ có 8 ảnh `long_line`. Ở 16 không có dự đoán paired nào đổi (ở 12 có 3 đổi). Không có chữ viết tay thật trong bộ đo. Quyết định bật mặc định dựa trên 8 ảnh `long_line`, nên đây là rủi ro cần kiểm tra thêm.
+- **Rủi ro mặc định bật.** Cần kiểm tra trên điện thoại với chữ viết tay thật, so sánh A/B: bật mặc định và tắt bằng `--dart-define=OCR_MAX_LINE_ASPECT=0`.
+- **Dấu cách thừa ở ranh giới mảnh.** `long_line_004` ở a16 ra `... vắng khách . Giữa ...`. Dấu cách này do ghép hai mảnh tạo ra trước dấu chấm. Ghép mảnh chưa cân nhắc dấu câu. Không sửa trong Task này.
 - Hệ quả trên `long_line.png`: đường cắt thứ nhất khớp Python (387). Đường cắt thứ hai là 778 (Dart) so với 775 (Python), lệch 3 px. Cả hai nằm trong cùng khoảng trống mực (cột work 707-1047), nên ảnh hưởng bị giới hạn bởi quy tắc khoảng trống. Test parity kiểm tra hai bất biến này, không kiểm tra khớp từng pixel.
 
 ## Beam search
