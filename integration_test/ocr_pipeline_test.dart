@@ -120,9 +120,9 @@ void main() {
     expect(computeCer(hypothesis: '  a  b ', reference: 'a b'), 0);
     expect(computeCer(hypothesis: '', reference: 'ab'), 1);
     expect(computeCer(hypothesis: 'x', reference: ''), 1);
-    // "ô" dựng sẵn (U+00F4) và "o" + dấu mũ tổ hợp (U+0302) phải bằng nhau sau NFC.
-    expect(computeCer(hypothesis: 'ô', reference: 'ô'), 0);
-    expect(computeCer(hypothesis: 'ô', reference: 'ô'), 0);
+    // NFC: '\u00F4' (o mu dung san) bang '\u006F\u0302' ('o' + dau mu to hop).
+    expect(computeCer(hypothesis: '\u00F4', reference: '\u006F\u0302'), 0);
+    expect(computeCer(hypothesis: '\u006F\u0302', reference: '\u00F4'), 0);
   });
 
   test('blank 512x256 white image: recognize returns empty string without throwing', () async {

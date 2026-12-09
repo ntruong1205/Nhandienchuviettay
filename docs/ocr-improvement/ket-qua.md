@@ -371,31 +371,43 @@ python -c "import numpy as np, onnxruntime as ort; d=ort.InferenceSession('asset
 
 Ngày: 09/12/2026. Nhánh `feat/ocr-07-cai-thien-nhan-dien`. Mã kiểm thử: `integration_test/ocr_pipeline_test.dart`. Lệnh chạy: `flutter test integration_test --no-pub -d emulator-5554`.
 
-**Không đại diện cho điện thoại thật.** Máy ảo x86_64 chạy ONNX Runtime trên CPU, và số thời gian dưới đây chỉ là vài lần chạy, mang tính định hướng.
+**Không đại diện cho điện thoại thật.** Máy ảo x86_64 chạy ONNX Runtime trên CPU. Chỉ có ba fixture chữ in (typeset), không phải chữ viết tay, và các thời gian dưới đây là số đo đơn lẻ, không phải benchmark.
+
+### Rủi ro trên điện thoại thật (đọc trước)
+
+Ngưỡng khởi tạo phiên của sản phẩm là 20 s (`vietocr_onnx_engine.dart`, `_createSession`, `.timeout(sessionInitTimeout)`, khoảng dòng 191). `lib/main.dart` gắn `MlKitPhotoTextRecognizer` làm fallback, và `VietOcrPhotoTextRecognizer` chuyển sang ML Kit khi gặp BẤT KỲ lỗi nào (`vietocr_photo_text_recognizer.dart`, khoảng dòng 185-190). Trên máy ảo x86_64, lần khởi động nguội đã vượt 20 s một lần (run3, log có `Falling back due to error`; trong test không có ML Kit nên lỗi được ném ra), và `clear` ở run4 mất 23.7 s tổng cộng.
+
+Hệ quả: trên điện thoại thật, nếu một lần khởi động nguội vượt 20 s, OCR sẽ CHUYỂN SANG ML KIT MÀ KHÔNG BÁO LỖI cho người dùng. Người phụ trách phải đo thời gian khởi tạo nguội trên điện thoại thật và theo dõi cờ `fallback=true` trong `[VietOcrMetrics]` trước khi tin kết quả. Test đặt `sessionInitTimeout` 2 phút để đo pipeline, nên khác với mặc định của sản phẩm. Kết quả test không chứng minh điều gì về mặc định 20 s.
 
 ### Máy ảo
 
 - AVD `trananhquan_api36`, Android 16 (API 36), ABI `x86_64`, image google_apis (theo ghi chép của người chạy). Máy này không có AVD arm64 nên không thử được arm64.
 - Khởi động: `sys.boot_completed=1` sau khoảng 140 s (theo ghi chép của người chạy).
 
-### Sự cố cài đặt (lần chạy 1)
+### Sự cố cài đặt (run1)
 
-- Lần chạy đầu thất bại ở bước cài APK. Log chỉ có dòng `adb.exe: failed to install ...:` với lý do rỗng. Theo ghi chép của người chạy, `pm install` báo `NullPointerException` tại `StorageManager.getVolumes()` trong system server của máy ảo, và `/data` còn trống 4.7 GB. Đây là lỗi của máy ảo, không phải của ứng dụng.
-- Khởi động lại máy ảo (`adb reboot`, khoảng 70 s theo ghi chép của người chạy) rồi cài được. Không sửa code sản phẩm. Lần chạy đầu không chạy test nào.
+- Lần chạy đầu thất bại ở bước cài APK. Log (`task-7-run.log`) chỉ có dòng `adb.exe: failed to install ...:` với lý do rỗng. Theo ghi chép của người chạy, `pm install` báo `NullPointerException` tại `StorageManager.getVolumes()` trong system server của máy ảo, và `/data` còn trống 4.7 GB. Đây là lỗi của máy ảo, không phải của ứng dụng.
+- Khởi động lại máy ảo (`adb reboot`, khoảng 70 s theo ghi chép của người chạy) rồi cài được. Không sửa code sản phẩm. Run1 không chạy test nào.
 
-### Kết quả
+### Các lần chạy
 
-- Lần chạy 4 (`task-7-run4.log`): `All tests passed!`, 6 test (kiểm tra danh sách fixture, 3 fixture, `computeCer`, ảnh trắng), `real 2m6.853s`.
-- Lần chạy 3 (`task-7-run3.log`, trước khi nới `sessionInitTimeout`): fixture `clear` thất bại vì nạp encoder vượt 20 s (`TimeoutException after 0:00:20.000000`). Hai fixture còn lại và ảnh trắng vẫn qua. CER của run 3 giống run 4.
+| Run | Log | Kết quả | Ghi chú |
+| --- | --- | --- | --- |
+| run1 | `task-7-run.log` | Lỗi cài đặt | Không chạy test |
+| run2 | `task-7-run2.log` | `All tests passed!` (3 test, trước đợt sửa) | CER: clear 20.00%, tilt_3 31.73%, long_line 1.21%. Thời gian: clear 24 829 ms, tilt_3 11 526 ms, long_line 9 120 ms |
+| run3 | `task-7-run3.log` | Thất bại: `clear` gặp `TimeoutException after 0:00:20.000000` khi nạp encoder | `tilt_3` và `long_line` qua: CER 31.73% và 1.21%, wall 16 362 ms và 8 286 ms. Không in được CER của `clear` |
+| run4 | `task-7-run4.log` | `All tests passed!` (6 test, `real 2m6.853s`) | Là nguồn của bảng thời gian bên dưới. CER giống run2 và run3 ở chỗ so sánh được |
 
-| Ảnh | Wall-clock | CER | `[VietOcrMetrics]` total / lines / steps |
+Run4 là lần chạy có `sessionInitTimeout` 2 phút. Bảng thời gian dưới đây chỉ lấy từ run4. Run2 là lần chạy đầu tiên đạt, trước đợt sửa, và có CER giống hệt.
+
+| Ảnh | Wall-clock (run4) | CER (run4) | `[VietOcrMetrics]` total / lines / steps (run4) |
 | --- | ---: | ---: | --- |
 | `clear.png` | 23 775 ms | 20.00% | 23 763 ms / 1 / 49 |
 | `tilt_3.png` | 5 967 ms | 31.73% | 5 956 ms / 3 / 137 |
 | `long_line.png` | 8 253 ms | 1.21% | 8 253 ms / 1 / 168 |
 | trắng 512×256 (sinh trong test) | không đo riêng | `''`, không ném lỗi | 273 ms / 0 / 0 |
 
-Dòng log nguyên văn (run 4):
+Dòng log nguyên văn (run4):
 
 ```
 [VietOcrMetrics] total=23763ms pre=3055ms det=1994ms box=437ms enc=524ms dec=2457ms rec=18275ms lines=1 steps=49 fallback=false
@@ -404,15 +416,27 @@ Dòng log nguyên văn (run 4):
 [VietOcrMetrics] total=273ms pre=132ms det=139ms box=1ms enc=0ms dec=0ms rec=0ms lines=0 steps=0 fallback=false
 ```
 
+### So sánh cùng ảnh với desktop
+
+Desktop: controller chạy `python tools/benchmark_ocr.py --manifest test/fixtures/ocr/expected.json --out-dir out/fixture-check --tag fx --warmup 1 --runs 1 --max-line-aspect 16` (thư mục `out/` đã bị git ignore, không commit).
+
+| Ảnh | CER máy ảo | CER desktop | Desktop (cùng ảnh) | Máy ảo |
+| --- | ---: | ---: | --- | --- |
+| `clear` | 20.00% | 20.00% | cắt cụt: 49 bước, cùng chuỗi cắt với máy ảo | cắt cụt: 49 bước |
+| `tilt_3` | 31.73% | 38.46% | cắt cụt: 65 ký tự, 2 dòng, 66 bước | quá dài: 136 ký tự, 3 dòng, 137 bước, lặp "lúa xanh mướt và" qua chỗ ngắt dòng |
+| `long_line` | 1.21% | 1.82% | gần giống | gần giống, thiếu một ký tự "è" (quê è, nơi): 167 so với 168 ký tự, 168 so với 169 bước |
+| micro | không tính | 16.72% | | |
+
+Trên cùng ba ảnh này, máy ảo bằng hoặc tốt hơn desktop. Con số "gấp khoảng 12 lần" so với CER micro 1.64% của `clear` ở mục Đo lại trên bộ ghép cặp là so với bộ đo tổng hợp khác (165 ảnh, dễ hơn), không phải so với ba ảnh này.
+
 ### Kết quả và giới hạn
 
-- `clear`: đầu ra bị CẮT, "Hôm nay trời mưa nhỏ, em mang theo áo khoác và ô", thiếu "đi học sớm.", 49 bước giải mã. CER 20.00% = 12 phép sửa / 60 ký tự. Pipeline Python trên desktop cho đúng chuỗi cắt này với 49 bước. Vì vậy đây là điểm yếu dừng sớm (early-`<eos>`) đã biết (xem các ghi chú early-`<eos>` trong mục Beam search, khoảng dòng 344), không phải hồi quy của Dart hay của máy ảo.
-- `long_line`: chữ đầu ra giống hệt desktop. Trên máy ảo 168 bước, desktop 169 bước.
-- `tilt_3`: đầu ra DÀI QUÁ: 136 ký tự so với 104 trên desktop. Có 3 dòng trên máy ảo, với "lúa xanh mướt và" lặp qua chỗ ngắt dòng, còn desktop Python cho 2 dòng. Đây là kiểu lỗi khác, phù hợp với khoảng lệch khoảng 3 px giữa bộ cắt/resampler của Dart và Python. Chưa điều tra thêm.
-- Các ảnh này là chữ in (typeset), dùng font `Candara` (tên font, không phải tên người viết). Không phải chữ viết tay.
-- CER trên đây (20%, 31.73%, 1.21%) cao hơn nhiều so với CER micro 1.64% của `clear` trên bộ desktop. Đây là bộ ảnh khác, và `clear` ở đây là một ca bị cắt cụt. Các số này không đại diện cho chữ viết tay hay điện thoại.
+- `clear`: cả hai đều bị CẮT, đầu ra giống nhau ("Hôm nay trời mưa nhỏ, em mang theo áo khoác và ô", thiếu "đi học sớm."). 49 bước giải mã, CER 20.00% = 12 phép sửa / 60 ký tự. Desktop cho cùng chuỗi cắt này nên đây là điểm yếu dừng sớm (early-`<eos>`) đã biết (xem ghi chú early-`<eos>` trong mục Beam search, dòng 344), không phải hồi quy của Dart hay của máy ảo.
+- `tilt_3`: hai bên đều thất bại theo hai kiểu khác nhau. Máy ảo đọc QUÁ DÀI (136 ký tự, 3 dòng, một cụm bị lặp qua chỗ ngắt dòng). Desktop CẮT CỤT (65 ký tự, 2 dòng). Nguyên nhân chưa được điều tra. Giả thuyết chưa kiểm chứng: khoảng lệch khoảng 3 px giữa bộ cắt/resampler của Dart và Python. Không nên coi giả thuyết này là đã xác nhận.
+- `long_line`: gần giống desktop, khác một ký tự "è" (thiếu trên máy ảo).
+- Các ảnh này là chữ in (typeset), dùng font `Candara` (tên font, không phải tên người viết). Không đại diện cho chữ viết tay hay điện thoại.
 - CER trong test là hàm `computeCer` riêng của file test (Levenshtein theo rune, NFC, cắt và gộp khoảng trắng). Hàm này KHÁC `tools/ocr_metrics.py`: không chuẩn hóa kiểu đặt dấu thanh cũ/mới, và khi tham chiếu rỗng thì trả về số phép sửa.
-- Test đặt `sessionInitTimeout` 2 phút thay cho mặc định 20 s của sản phẩm. Lý do: lần nạp encoder đầu tiên trên máy ảo đã vượt 20 s ở run 3. Đây là cấu hình của test, không phải thay đổi sản phẩm.
+- Test đặt `sessionInitTimeout` 2 phút thay cho mặc định 20 s của sản phẩm (xem mục rủi ro ở trên).
 
 ### Vì sao ảnh được khai báo làm asset
 
