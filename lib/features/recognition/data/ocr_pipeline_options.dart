@@ -17,7 +17,8 @@ final class OcrPipelineOptions {
     beamWidth: int.fromEnvironment('OCR_BEAM_WIDTH', defaultValue: 1),
   );
 
-  /// Chống nghiêng. Chưa được dùng cho đến Task 4.
+  /// Chống nghiêng. Chưa có tác dụng trong runtime: cổng không đạt và chưa port sang Dart
+  /// (xem docs/ocr-improvement/ket-qua.md, mục Chống nghiêng).
   final bool deskew;
 
   /// Cắt dòng có width / height lớn hơn giá trị này tại khoảng trống mực. 0 nghĩa là tắt.
