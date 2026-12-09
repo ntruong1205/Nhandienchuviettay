@@ -487,6 +487,37 @@ Trên cùng ba ảnh này, máy ảo không kém hơn desktop về CER trên ba 
 - Kiểm thử: `flutter test --no-pub` 228 test đạt, gồm test quyết định của `MlKitTextTranslator` qua điểm nối giả (kể cả dịch đồng thời và dispose), test trạng thái dịch, widget test cho công tắc và bản dịch trên màn quét và thẻ OCR gốc, và test const của `HandwritingOcrDependencies`.
 - Chưa kiểm chứng trên điện thoại thật: plugin ML Kit thật (tải mô hình, dịch, báo lỗi mạng) chưa được chạy trên thiết bị. Kiểm tra thủ công ở Task 8.
 
+### Chạy thử trên emulator (OCR-08)
+
+Ngày: 09/12/2026. Nhánh `feat/ocr-08-camera-truc-tiep`, HEAD `d029039` khi chạy. Máy: AVD `trananhquan_api36`, model `sdk_gphone64_x86_64`, Android 16 (API 36), ABI `x86_64`. Khởi động lạnh (`-no-snapshot-load`) với GPU phần mềm (`-gpu swiftshader_indirect`). Máy ảo có Wi-Fi và mạng di động trong netstats.
+
+**Không đại diện cho điện thoại thật.** Camera ảo chỉ có cảnh tổng hợp, không có chữ viết tay; các số thời gian là số đo đơn lẻ trên CPU x86 ảo, không phải benchmark.
+
+Ghi chú về môi trường: với GPU mặc định của máy ảo, giao diện treo ("System UI isn't responding", đóng bằng Escape), sau đó app hiện "OCR chữ viết tay isn't responding" (`Input dispatching timed out`, không có cửa sổ focus) và màn hình đen sau khi mở lại app. Khởi động lại máy ảo với `-gpu swiftshader_indirect -no-snapshot-load` thì hết. Nguyên nhân chưa xác định chắc chắn; không thấy lỗi nào trong mã app ở các lần chạy này.
+
+| Bước | Kết quả | Số liệu / ghi chú |
+| --- | --- | --- |
+| Nút camera mở bảng chọn "Chụp ảnh" / "Quét trực tiếp" | Đạt | Ảnh chụp màn hình, đã đọc bằng mắt |
+| Chọn "Quét trực tiếp": xem trước và "Giữ yên máy để quét" | Đạt | Camera mở sau khoảng 0,5 s (`CXCP: Opened CameraId-1 in 485 ms`) |
+| Hộp thoại quyền thật, chọn "Không cho phép" | Không thao tác được | Hộp thoại hiện đúng ("Allow OCR chữ viết tay to take pictures and record video?"), nhưng chạm, phím và Back không nhận (`InputDispatcher ... BLOCK_UNTRUSTED ... touchableRegion=<empty>`). Đóng bằng `am force-stop com.google.android.permissioncontroller`, kết quả là quyền bị từ chối |
+| Sau khi từ chối: "Chưa cấp quyền camera. Hãy cấp quyền trong Cài đặt rồi thử lại." | Đạt | Có nút "Thử lại" và "Quay lại". Trong 5 s sau không có hộp thoại quyền hiện lại tự động |
+| "Thử lại" sau khi cấp quyền bằng `pm grant` | Đạt | Xem trước hiện trong vài giây; lệnh cấp quyền là đường tắt của máy ảo, không đi qua hộp thoại |
+| Quét lần đầu (`[VietOcrMetrics]`) | Đạt, không fallback | `total=18709ms pre=2726ms det=2804ms box=57ms enc=1538ms dec=1271ms rec=13120ms lines=2 steps=4 fallback=false`. Hiện văn bản "an" (từ cảnh tổng hợp). Từ khung đầu tiên đến khi có chữ khoảng 22 s, gồm cả nạp phiên |
+| Quét lại khi cảnh không đổi | Quan sát: không quét lại | Cảnh tổng hợp đứng yên sau lần quét đầu, không có lần quét thứ hai trong khoảng 30 s. Theo thiết kế, chỉ quét lại khi khung đổi quá ngưỡng 12 so với khung lúc chụp. Chưa thử đổi cảnh |
+| Bật "Dịch sang tiếng Anh" (có mạng) | Đạt | "Đang dịch…" khoảng 40 s, rồi "Bản dịch: an". Log ML Kit: `Instantiating UniformModel for language=en`. Thời gian tải model lần đầu chưa tách riêng |
+| Bật dịch khi không có mạng | Chưa đo | Chưa thực hiện; cần xóa dữ liệu app và tắt mạng để thấy "Cần Wi-Fi lần đầu..." |
+| Đưa app xuống nền rồi quay lại | Đạt | Camera ngắt lúc 23:31:17 (`Disconnecting VirtualCamera-1`, khi xuống nền); mở lại 23:31:21; quét xong `total=1939ms lines=1 steps=1` lúc 23:31:25 |
+| Rời màn rồi mở lại ngay (đua mở lại) | Không thấy lỗi (1 lần) | Ngắt camera 23:31:35,99, mở lại 23:31:38,47, quét `total=2278ms lines=2 steps=4 fallback=false`. Không có `CameraException` trong log |
+| Trạng thái công tắc dịch sau khi mở lại màn | Tắt lại | Công tắc không giữ trạng thái khi mở lại màn (quan sát) |
+| `flutter test integration_test --no-pub -d emulator-5554` (OCR-07, 6 test) | Chưa chạy được | Lần 1: Gradle lỗi khoá file trên Windows (`Failed to create MD5 hash ... being used by another process`). Lần 2: build và cài được, app mở và đóng trong khoảng 8 s (23:36:53 đến 23:37:01, logcat không có `FATAL` hay `AndroidRuntime`), rồi `Connection closed before test suite loaded`. Cờ `--android-skip-build-dependency-validation` không có trong `flutter test` (bị từ chối). Chưa xác định nguyên nhân; 6 test OCR-07 chưa được xác nhận trong lần này |
+
+Chưa kiểm chứng trên emulator: chữ viết tay thật qua camera (cảnh ảo không có chữ), thời gian và nóng máy thật, bản dịch chất lượng, nhiều dòng thật, và hộp thoại quyền bằng thao tác chạm (không điều khiển được bằng adb trên máy ảo này).
+
+Không có lỗi nào trong mã app xuất hiện trong các lần chạy trên. Không sửa mã sản phẩm.
+
+Không đại diện cho điện thoại thật.
+
+
 ### Thử tích hợp vào dự án mới
 
 Mục đích: làm theo đúng [hướng dẫn tích hợp trong README](../../README.md#tích-hợp-vào-dự-án-khác) trên một app `flutter create` mới, nằm ngoài repo, rồi ghi kết quả thật.

@@ -161,3 +161,83 @@ Mỗi phiên ONNX (det, enc, dec) được tạo lần đầu khi cần, với t
 - Nếu cấu hình 16 làm xấu đi ít nhất một nhóm ca rõ rệt, đặt mặc định về 0 trong một thay đổi riêng và ghi lý do.
 - Thêm `datasets/ocr_eval/images/` vào `.gitignore` trước khi chụp ảnh thật.
 - Nhóm quyết định cách xử lý lỗi build AGP (xem mục (a)) trước khi phát hành.
+
+---
+
+# OCR-08: camera quét trực tiếp và dịch trên điện thoại thật
+
+**Trạng thái: Chờ review. Chưa kiểm chứng trên điện thoại thật.**
+
+Nhánh `feat/ocr-08-camera-truc-tiep`, phạm vi commit `git log 9bfad22..HEAD`. Kế hoạch: [docs/superpowers/plans/2026-12-09-camera-truc-tiep-va-tich-hop.md](../superpowers/plans/2026-12-09-camera-truc-tiep-va-tich-hop.md). Dòng bàn giao: [nhật ký bàn giao](../../coordination/handoffs/HANDOVER.md), mục Công việc chung.
+
+Lần chạy trên máy ảo x86_64 (Android 16, API 36) đã làm một phần các bước dưới đây, xem [ket-qua.md](ket-qua.md#chạy-thử-trên-emulator-ocr-08). Máy ảo không đại diện cho điện thoại thật: camera ảo chỉ có cảnh tổng hợp không có chữ, CPU và GPU phần mềm, và Wi-Fi của máy ảo không phải của người dùng. Vì vậy mọi số đo trên điện thoại thật phải làm lại.
+
+## Cần đo trên điện thoại thật
+
+1. **Bảng chọn chế độ.** Bấm nút "Chụp ảnh chữ viết tay" thì hiện bảng "Chụp ảnh" và "Quét trực tiếp". Ghi: bảng hiện đúng, chọn "Chụp ảnh" đi đến luồng chụp cũ, quay lại không mất văn bản đang có.
+2. **Quyền camera, luồng thật.** Lần đầu chọn "Quét trực tiếp", hộp thoại quyền của hệ điều hành hiện ra. Thử hai trường hợp:
+   - Chọn "Chỉ lần này" hoặc "Trong khi dùng ứng dụng": màn hiện xem trước.
+   - Chọn "Không cho phép": phải thấy "Chưa cấp quyền camera. Hãy cấp quyền trong Cài đặt rồi thử lại." và màn không tự hỏi quyền lại. Bấm "Thử lại" mới hỏi lại.
+   - Hộp thoại làm app ở trạng thái inactive. App chỉ giải phóng camera khi chuyển xuống nền (paused hoặc hidden), nên hộp thoại không làm camera tắt. Ghi nếu thấy khác.
+3. **Độ trễ quét trực tiếp (từ khung đứng yên đến chữ).** Giữ máy yên, ghi giờ lúc trạng thái "Giữ yên máy để quét" và giờ lúc chữ đầu tiên hiện trên màn. Song song, đọc `[VietOcrMetrics] total=...` từ logcat để có thời gian xử lý phía app. Ghi riêng lần đầu (nạp phiên det, enc, dec) và các lần sau. Số đo trên máy ảo (lần đầu khoảng 18,7 s) chỉ là để biết cấu trúc log, không dùng làm mốc.
+4. **Nóng máy và pin sau 5 phút.** Cắm sạc tắt, máy đầy đủ pin, quét liên tục 5 phút ở màn quét trực tiếp. Ghi pin trước và sau (`adb shell dumpsys battery`), cảm giác nóng ở mặt sau và khung máy, và có hiện cảnh báo nhiệt hay không.
+5. **Chữ viết tay thật, live so với chụp.** Viết một trang theo `phieu-viet-tay.md`. Chụp cùng trang bằng "Chụp ảnh" và bằng "Quét trực tiếp" (cùng ánh sáng, cùng khoảng cách). So hai văn bản với nhãn đúng bằng `tools/ocr_metrics.py` như mục (b). Ghi cả hai, và ghi chữ nào khác nhau.
+6. **Cảnh nhiều dòng.** Viết 3 đến 4 dòng liên tiếp. Ghi số dòng đọc được, dòng nào bị gộp, bị tách, hoặc mất.
+7. **Dịch sang tiếng Anh.**
+   - Lần đầu, khi có Wi-Fi: bật công tắc "Dịch sang tiếng Anh". Ghi thời gian từ lúc bật đến khi có "Bản dịch", và có thấy "Đang dịch…" hay không.
+   - Lần đầu, khi không có Wi-Fi (dữ liệu di động đang bật): phải thấy "Cần Wi-Fi lần đầu để tải mô hình dịch (tiếng Việt và tiếng Anh)." Ghi đúng dòng đó.
+   - Chất lượng: ghi ba câu viết tay, văn bản OCR và bản dịch. Giả định A1 (tiếng Việt sang tiếng Anh) chưa được chủ sản phẩm xác nhận, nên mọi nhận xét về chất lượng chỉ là ý kiến người đo.
+8. **Ảnh thu nhỏ.** Sau khi chụp, thẻ "Văn bản OCR gốc" hiện ảnh thu nhỏ. Ghi thu nhỏ có hiện đúng ảnh vừa chụp không, và chạm vào thì điều gì xảy ra.
+9. **Vòng đời camera.** Vào màn quét, thoát, rồi mở lại ngay (trong vài giây). Ghi có lỗi camera, có màn đen, hay có thông báo lỗi không. Đưa app xuống nền rồi mở lại: camera phải tắt khi xuống nền và mở lại khi quay về.
+
+## Bảng kết quả
+
+| Mục | Ngày | Thiết bị, Android, ABI | Kết quả (đạt, không đạt, chưa đo) | Số liệu | Ghi chú |
+| --- | --- | --- | --- | --- | --- |
+| 1. Bảng chọn chế độ | | | | | |
+| 2a. Quyền, chấp nhận | | | | | |
+| 2b. Quyền, từ chối | | | | | |
+| 3. Độ trễ, lần đầu | | | | | |
+| 3. Độ trễ, các lần sau | | | | | |
+| 4. Nóng máy và pin (5 phút) | | | | | |
+| 5. Chữ viết tay: live so với chụp | | | | | |
+| 6. Cảnh nhiều dòng | | | | | |
+| 7a. Dịch, có Wi-Fi lần đầu | | | | | |
+| 7b. Dịch, không Wi-Fi lần đầu | | | | | |
+| 7c. Chất lượng bản dịch | | | | | |
+| 8. Ảnh thu nhỏ | | | | | |
+| 9. Mở lại nhanh, nền rồi quay về | | | | | |
+
+## Lệnh đo
+
+```bash
+# Log phía app (chỉ dòng liên quan)
+adb logcat -v time | grep -E "VietOcr|Falling back|CameraException|CameraX"
+
+# Pin trước và sau 5 phút
+adb shell dumpsys battery
+
+# Gói cài trên máy
+adb shell dumpsys package com.ntruong1205.nhandienchuviettay | grep CAMERA
+```
+
+Thời gian trễ: ghi giờ lúc trạng thái "Giữ yên máy để quét" và giờ lúc chữ hiện bằng đồng hồ điện thoại, rồi so với dòng `[VietOcrMetrics]` có cùng giờ trong `-v time`.
+
+## Các vấn đề đã biết (chưa sửa, ghi từ quá trình làm)
+
+- **Đua khi mở lại.** Rời màn rồi mở lại ngay có thể gây lỗi camera. Chưa tái hiện được ổn định (xem ket-qua.md).
+- **Ảnh JPEG bị rò.** Nếu lần chụp hoàn tất sau khi màn đã đóng thì ảnh tạm không bị xoá.
+- **Xoá ảnh chụp cuối.** Khi màn đóng, ảnh chụp cuối có thể bị xoá trong lúc nhận dạng vẫn đang đọc nó (kết quả bị bỏ, không hiện).
+- **Lỗi camera sau khi đóng.** Một `CameraException` không phải lỗi quyền, xảy ra sau khi đóng, có thể hiện thông báo lỗi khi quay lại màn.
+- **Khoá mở lại có thể kẹt.** Nếu việc giải phóng camera không hoàn tất, cờ đang mở lại không được xoá, và lần mở sau bị bỏ qua.
+- **Dịch trực tiếp không có debounce.** Mỗi lần văn bản đổi là một lần dịch.
+- **Không huỷ lệnh dịch gốc.** Lệnh dịch đang chạy không bị huỷ khi màn đóng.
+- **Bộ dịch không được đóng trong production.** `dispose()` của bộ dịch không được gọi ở app thật, nên bộ dịch sống suốt vòng đời app.
+- **Công tắc dịch trên thẻ.** Công tắc hiện khi thẻ thu gọn, nhưng văn bản OCR gốc chỉ hiện khi mở thẻ.
+- **Dòng `[VietOcr] Falling back due to error`** vẫn là dấu hiệu chuyển sang ML Kit, như OCR-07 (mục (e)).
+
+## Việc cần người nhận xử lý
+
+- Người có điện thoại Android thật điền bảng trên và tạo dòng bàn giao mới nếu có kết quả.
+- Chủ sản phẩm xác nhận giả định A1 (dịch tiếng Việt sang tiếng Anh, model tải qua Wi-Fi) và A3 (chỉ hiện khung chữ dưới camera, chưa vẽ chữ lên từng dòng).
+- Nếu độ trễ quét trực tiếp quá chậm trên máy thật, quyết định hạ `minInterval` (mặc định 1500 ms) hoặc chỉ quét theo yêu cầu.
