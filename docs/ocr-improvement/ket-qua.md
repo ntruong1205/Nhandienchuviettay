@@ -486,3 +486,37 @@ Trên cùng ba ảnh này, máy ảo không kém hơn desktop về CER trên ba 
 - Build: `flutter build apk --debug --split-per-abi --android-skip-build-dependency-validation` thành công (exit 0), ra `app-armeabi-v7a-debug.apk`, `app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`. Cờ bỏ qua làm Flutter không chạy `DependencyVersionChecker`, nên kiểm tra AGP và minSdk không được thực hiện trong lần build này. Không sửa Gradle/AGP. Vòng sửa sau build không đổi lời gọi plugin (vẫn `downloadModel` với mặc định Wi-Fi), nên không build lại.
 - Kiểm thử: `flutter test --no-pub` 228 test đạt, gồm test quyết định của `MlKitTextTranslator` qua điểm nối giả (kể cả dịch đồng thời và dispose), test trạng thái dịch, widget test cho công tắc và bản dịch trên màn quét và thẻ OCR gốc, và test const của `HandwritingOcrDependencies`.
 - Chưa kiểm chứng trên điện thoại thật: plugin ML Kit thật (tải mô hình, dịch, báo lỗi mạng) chưa được chạy trên thiết bị. Kiểm tra thủ công ở Task 8.
+
+### Thử tích hợp vào dự án mới
+
+Mục đích: làm theo đúng [hướng dẫn tích hợp trong README](../../README.md#tích-hợp-vào-dự-án-khác) trên một app `flutter create` mới, nằm ngoài repo, rồi ghi kết quả thật.
+
+Môi trường: Flutter 3.50.1 (stable). `flutter create --platforms=android` tạo app `host_ocr_app` với `sdk: ^3.14.0`, AGP 9.3.1 (`android/settings.gradle.kts`), Gradle 9.5.0 (`gradle-wrapper.properties`), và `minSdk = flutter.minSdkVersion` (24 theo `FlutterExtension.kt`). Thư mục thử nằm ngoài repo và không được commit.
+
+Đã làm theo README:
+
+- Sao chép `lib/handwriting_ocr.dart`, toàn bộ `lib/app/` và bốn thư mục `lib/features/{recognition,spelling,live_ocr,translation}/`.
+- Thêm tám dependency. Phiên bản đã resolve: `camera` 0.12.2, `flutter_onnxruntime` 1.10.0, `google_mlkit_document_scanner` 0.7.2, `google_mlkit_text_recognition` 1.0.3, `google_mlkit_translation` 1.0.3, `image` 4.13.1, `image_picker` 1.2.4, `unorm_dart` 0.3.4.
+- Chép bảy file model vào `assets/models/` của app: `spelling_best_int8.onnx` (0 byte, như trong repo), `word_vocab.json`, `char_vocab.json`, và `assets/models/ocr/` gồm det, encoder, decoder, vocab. Không chạy `tools/setup_ocr_models.py` trong lần thử này, và không tải gì từ mạng.
+- Khai báo bảy asset trong `pubspec.yaml`. Thêm `CAMERA` vào `AndroidManifest.xml`. Xóa `test/widget_test.dart` mặc định.
+- `lib/main.dart` có hai route: dependency thật (`production()`) và dependency giả. Đoạn mã của README được kiểm tra riêng trong `lib/readme_sample.dart`.
+
+Kết quả lệnh:
+
+- `flutter pub get`: thoát 0.
+- `flutter analyze`: 0 lỗi, 9 info (`package:flutter/material.dart` bị đánh dấu deprecated), thoát 1 vì info mặc định là fatal. Sau khi thêm đoạn mã README: 0 lỗi, 10 info.
+- `flutter analyze --no-fatal-infos`: thoát 0.
+- `flutter build apk --debug --split-per-abi --android-skip-build-dependency-validation`: thoát 0 (`BUILD_EXIT=0`), ra `app-armeabi-v7a-debug.apk`, `app-arm64-v8a-debug.apk` và `app-x86_64-debug.apk`. Trong APK, asset nằm đúng khóa `assets/models/...`. Manifest debug đã gộp `CAMERA`, `RECORD_AUDIO`, `INTERNET`, `ACCESS_NETWORK_STATE`.
+- App thử thứ hai dùng `path:` dependency tới repo này, chỉ chạy `flutter build bundle --debug` (thoát 0). Model chỉ có khóa `packages/nhandienchuviettay/assets/...`, không có `assets/models/...`. Vì vậy `path:` dependency không dùng được với code hiện tại. Đây là kết quả build bundle, chưa chạy trên thiết bị.
+
+Lỗi và cách xử lý:
+
+- Test mặc định của `flutter create` gọi `MyApp` và làm `flutter analyze` báo lỗi. Đã thêm bước xóa file này vào README.
+- `path:` dependency không chạy được vì khóa asset khác nhau. README đã ghi rõ và không khuyến nghị cách này.
+
+Chưa làm hoặc chưa kiểm chứng:
+
+- Chưa chạy app trên thiết bị hoặc máy ảo. Camera, ML Kit, dịch và ONNX chưa được chạy thật.
+- Chưa thử build release, chưa thử build APK không có cờ `--android-skip-build-dependency-validation`.
+- Model chính tả trong repo là file 0 byte. Đường đi "không có model AI" chỉ xác định bằng đọc mã, chưa chạy.
+- Chưa chạy `tools/setup_ocr_models.py`. Theo đọc mã, script sẽ ghi đè `vietocr_vocab.txt` khi bản checkout là CRLF (933 byte, script mong 701 byte).

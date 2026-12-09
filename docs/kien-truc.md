@@ -25,6 +25,15 @@ Quét hoặc chụp → Ảnh chụp → Tiền xử lý và tách dòng → DBN
 - Bộ chính tả dùng quy tắc cụm từ viết bằng Dart. Một gợi ý có thể sửa nhiều tiếng trong cùng cụm, giữ khoảng trắng và kiểu viết hoa nhất quán. Ví dụ, quy tắc “học xinh” đề xuất “học sinh”, còn từ “xinh” trong “rất xinh” được giữ nguyên.
 - Ứng dụng giữ bản OCR gốc để đối chiếu. Ảnh được xử lý trên thiết bị và lưu tạm bởi plugin camera. Widget test dùng camera và OCR giả để kiểm tra luồng, còn thử nghiệm trên Android kiểm tra chất lượng OCR thật.
 
+## Quét trực tiếp, dịch và màn OCR công khai
+
+- `features/live_ocr/`: `FrameStabilityDetector` (`application/frame_stability_detector.dart`) đếm các khung liên tiếp có độ chênh nhỏ để coi là ổn định. `LiveOcrController` (`application/live_ocr_controller.dart`) chỉ chạy một lần OCR mỗi lúc, nhờ cờ `_scanning`. `LiveScanPage` (`presentation/live_scan_page.dart`) hiển thị khung camera, và `CameraLiveSource` (`data/camera_live_source.dart`) bọc plugin `camera`. Chưa kiểm chứng trên điện thoại thật.
+- `features/translation/`: `TextTranslator` (`domain/text_translator.dart`) trả `TranslationResult`, gồm `TranslationOk`, `TranslationNeedsModelDownload` và `TranslationFailed`. `MlKitTextTranslator` dịch trên máy qua ML Kit. `TranslationSession` (`application/translation_session.dart`) giữ trạng thái công tắc, mặc định tắt.
+- `HandwritingOcrPage` (`app/handwriting_app.dart`) là màn OCR công khai. Màn nhận `PhotoSource`, `PhotoTextRecognizer`, `SpellingCorrector` và `TextTranslator` tùy chọn. `HandwritingOcrDependencies.production()` (`app/handwriting_ocr_dependencies.dart`) dựng bộ phụ thuộc thật. Mọi thứ đi qua barrel `lib/handwriting_ocr.dart`.
+- Chọn chế độ chụp: `app/widgets/capture_mode_sheet.dart` cho chọn "Chụp ảnh" hoặc "Quét trực tiếp" trước khi chạy.
+- `app/widgets/original_ocr_card.dart` hiển thị ảnh chụp thu nhỏ cạnh văn bản OCR gốc, và có công tắc dịch khi có `translator`.
+- Cách đưa màn này vào app khác: [Tích hợp vào dự án khác](../README.md#tích-hợp-vào-dự-án-khác).
+
 ## Mở rộng và đánh giá
 
 - Ưu tiên thử ảnh nét đậm, có ánh sáng đều, góc chụp thẳng. Thu thập thêm ảnh thiếu sáng, ảnh nghiêng và nhiều kiểu nét để biết trường hợp nào cần chụp lại. [Yêu cầu chất lượng ảnh của ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2/android)
