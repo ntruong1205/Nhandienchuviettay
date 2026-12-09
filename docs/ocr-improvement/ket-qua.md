@@ -400,7 +400,7 @@ Hệ quả: trên điện thoại thật, nếu một lần khởi động ngu�
 
 ### Máy ảo
 
-- AVD `trananhquan_api36`, Android 16 (API 36), ABI `x86_64`, image google_apis (theo ghi chép của người chạy). Máy này không có AVD arm64 nên không thử được arm64.
+- AVD x86_64 API 36 cục bộ, Android 16 (API 36), ABI `x86_64`, image google_apis (theo ghi chép của người chạy). Máy này không có AVD arm64 nên không thử được arm64.
 - Khởi động: `sys.boot_completed=1` sau khoảng 140 s (theo ghi chép của người chạy).
 
 ### Sự cố cài đặt (run1)
@@ -474,6 +474,18 @@ Trên cùng ba ảnh này, máy ảo không kém hơn desktop về CER trên ba 
 - Hiệu năng (chưa đo): plugin chuyển mọi khung hình sang Dart trước khi bộ giới hạn 6 khung/giây bỏ bớt, nên có thể giật trên máy thật.
 - Chưa kiểm chứng trên điện thoại thật: chất lượng ảnh chụp, thời gian dừng và bật lại luồng khi chụp, độ trễ quét và nóng máy.
 
+### Vòng sửa cuối (OCR-08, trước khi bàn giao)
+
+- **Rời màn không hủy OCR đang chạy (đã biết, trái mục tiêu của kế hoạch).** Rời màn quét trực tiếp, hoặc đưa app xuống nền khi đang đọc, không hủy lần nhận dạng đang chạy. Lần đó chạy nốt ở nền và kết quả bị bỏ. Kế hoạch đặt mục tiêu "không còn OCR chạy ngầm". Từ commit `270afc8`, `SerializedPhotoTextRecognizer` xếp hàng mọi lần nhận dạng của màn (chụp ảnh và quét trực tiếp), nên lần chụp hoặc quét sau chỉ bắt đầu khi lần cũ đã xong. Hủy thật, tức kiểm tra giữa các dòng bên trong `VietOcrPhotoTextRecognizer.recognize`, là việc tiếp theo. Chưa kiểm chứng trên điện thoại thật.
+- **Ảnh JPEG bị rò (đã sửa).** Nếu lần chụp hoàn tất sau khi nguồn camera đã giải phóng, `CameraLiveSource.recordCapture` xoá ảnh đó và ném `StateError` (commit `14ea29d`). Test đơn vị chỉ gọi nhánh này sau `dispose`; không tái hiện được đua thật trên camera.
+- **Hành vi sau khi quét xong (đã đọc từ mã).** Khi đã có chữ, trạng thái là `showing`, nhãn trên màn trống; nhãn "Giữ yên máy để quét" không còn hiện. Khi cảnh đứng yên, màn không quét lại. Sau 30 giây không đổi cảnh, trạng thái thành tạm dừng với nhãn "Đã tạm dừng, chạm để quét tiếp"; chạm khung camera lúc đó mới quét lại. Nếu cảnh đổi và đứng yên, màn tự quét lại.
+- **Vấn đề đã biết, chưa sửa:**
+  - `capture()` của plugin camera và đường dự phòng ML Kit không có thời gian chờ. Nếu một lần bị treo, màn quét trực tiếp kẹt ở "Đang đọc…" tới khi rời màn.
+  - Plugin camera khai báo `RECORD_AUDIO` và `WRITE_EXTERNAL_STORAGE` (tối đa SDK 28), và manifest gộp của app có cả hai dù app không ghi âm. Cân nhắc `tools:node="remove"` trước khi phát hành lên Play.
+  - `// ignore: deprecated_member_use` có ở `capture_mode_sheet.dart`, `live_scan_page.dart` và `translation_views.dart`, che cảnh báo deprecation của `package:flutter/material.dart` trong cơ sở 16 cảnh báo. Việc gỡ là việc để làm sau.
+  - Ảnh tạm do `DocumentScannerPhotoSource` và `ImagePickerPhotoSource` trả về không bị code của app xoá (đọc mã).
+- Kiểm thử vòng sửa: `flutter test --no-pub` 236 đạt, gồm test đơn vị `SerializedPhotoTextRecognizer` (FIFO, lỗi không chặn lần sau), widget test chụp ảnh chờ lần quét trực tiếp còn đang chạy, và test `recordCapture`. `dart format` 0 đổi. `flutter analyze --no-pub`: 16 info `deprecated_member_use`, đúng cơ sở, 0 mới. Chưa chạy Android cho thay đổi này; chưa kiểm chứng trên điện thoại thật.
+
 ### Dịch
 
 - Gói `google_mlkit_translation` 1.0.3, thêm bằng `flutter pub add` (`pubspec.yaml`: `^1.0.3`). Gói này dùng cùng `google_mlkit_commons` 1.0.3 với `google_mlkit_text_recognition` và `google_mlkit_document_scanner`, nên không có xung đột phiên bản.
@@ -489,7 +501,7 @@ Trên cùng ba ảnh này, máy ảo không kém hơn desktop về CER trên ba 
 
 ### Chạy thử trên emulator (OCR-08)
 
-Ngày: 09/12/2026. Nhánh `feat/ocr-08-camera-truc-tiep`, HEAD `d029039` khi chạy. Máy: AVD `trananhquan_api36`, model `sdk_gphone64_x86_64`, Android 16 (API 36), ABI `x86_64`. Khởi động lạnh (`-no-snapshot-load`) với GPU phần mềm (`-gpu swiftshader_indirect`). Máy ảo có Wi-Fi và mạng di động trong netstats.
+Ngày: 09/12/2026. Nhánh `feat/ocr-08-camera-truc-tiep`, HEAD `d029039` khi chạy. Máy: AVD x86_64 API 36 cục bộ, model `sdk_gphone64_x86_64`, Android 16 (API 36), ABI `x86_64`. Khởi động lạnh (`-no-snapshot-load`) với GPU phần mềm (`-gpu swiftshader_indirect`). Máy ảo có Wi-Fi và mạng di động trong netstats.
 
 **Không đại diện cho điện thoại thật.** Camera ảo chỉ có cảnh tổng hợp, không có chữ viết tay; các số thời gian là số đo đơn lẻ trên CPU x86 ảo, không phải benchmark.
 
@@ -509,7 +521,7 @@ Ghi chú về môi trường: với GPU mặc định của máy ảo, giao di�
 | Đưa app xuống nền rồi quay lại | Đạt | Camera ngắt lúc 23:31:17 (`Disconnecting VirtualCamera-1`, khi xuống nền); mở lại 23:31:21; quét xong `total=1939ms lines=1 steps=1` lúc 23:31:25 |
 | Rời màn rồi mở lại ngay (đua mở lại) | Không thấy lỗi (1 lần) | Ngắt camera 23:31:35,99, mở lại 23:31:38,47, quét `total=2278ms lines=2 steps=4 fallback=false`. Không có `CameraException` trong log |
 | Trạng thái công tắc dịch sau khi mở lại màn | Tắt lại | Công tắc không giữ trạng thái khi mở lại màn (quan sát) |
-| `flutter test integration_test --no-pub -d emulator-5554` (OCR-07, 6 test) | Chưa chạy được | Lần 1: Gradle lỗi khoá file trên Windows (`Failed to create MD5 hash ... being used by another process`). Lần 2: build và cài được, app mở và đóng trong khoảng 8 s (23:36:53 đến 23:37:01, logcat không có `FATAL` hay `AndroidRuntime`), rồi `Connection closed before test suite loaded`. Cờ `--android-skip-build-dependency-validation` không có trong `flutter test` (bị từ chối). Chưa xác định nguyên nhân; 6 test OCR-07 chưa được xác nhận trong lần này |
+| `flutter test integration_test --no-pub -d emulator-5554` (OCR-07, 6 test) | Lần đầu không chạy được; lần chạy lại đạt 6/6 | Lần 1: Gradle lỗi khoá file trên Windows (`Failed to create MD5 hash ... being used by another process`). Lần 2: build và cài được, app mở và đóng trong khoảng 8 s (23:36:53 đến 23:37:01, logcat không có `FATAL` hay `AndroidRuntime`), rồi `Connection closed before test suite loaded`. Nguyên nhân của hai lần lỗi chưa xác định; nghi do máy ảo không ổn định, chưa kiểm chứng. Lần chạy lại của một người điều tra khác, `flutter test integration_test --no-pub -d emulator-5554` KHÔNG kèm `--android-skip-build-dependency-validation` (Flutter 3.50.1 từ chối cờ này với `flutter test`), emulator khởi động với `-gpu swiftshader_indirect`: 6/6 đạt, thoát 0, 23:41–23:42 ngày 09/12/2026, AVD x86_64 API 36. Trong lúc harness gỡ cài đặt sau test có một NPE của system_server (lỗi của máy ảo, không phải của app). Log lần chạy lại không nằm trong repo |
 
 Chưa kiểm chứng trên emulator: chữ viết tay thật qua camera (cảnh ảo không có chữ), thời gian và nóng máy thật, bản dịch chất lượng, nhiều dòng thật, và hộp thoại quyền bằng thao tác chạm (không điều khiển được bằng adb trên máy ảo này).
 

@@ -223,10 +223,16 @@ adb shell dumpsys package com.ntruong1205.nhandienchuviettay | grep CAMERA
 
 Thời gian trễ: ghi giờ lúc trạng thái "Giữ yên máy để quét" và giờ lúc chữ hiện bằng đồng hồ điện thoại, rồi so với dòng `[VietOcrMetrics]` có cùng giờ trong `-v time`.
 
-## Các vấn đề đã biết (chưa sửa, ghi từ quá trình làm)
+## Các vấn đề đã biết (ghi từ quá trình làm; mục đã sửa được ghi rõ)
 
+- **Rời màn không hủy OCR đang chạy.** Rời màn quét trực tiếp, hoặc đưa app xuống nền, không hủy lần nhận dạng đang chạy. Lần đó chạy nốt ở nền và kết quả bị bỏ. Điều này trái với mục tiêu "không còn OCR chạy ngầm" của kế hoạch (`docs/superpowers/plans/2026-12-09-camera-truc-tiep-va-tich-hop.md`). Từ commit `270afc8`, mọi lần nhận dạng của màn đi qua `SerializedPhotoTextRecognizer` (xếp hàng FIFO), nên lần chụp hoặc quét sau phải chờ lần cũ xong; trên màn chính, nút camera tắt và có thanh tiến trình trong lúc chờ. Hủy thật, tức kiểm tra giữa các dòng bên trong `VietOcrPhotoTextRecognizer.recognize`, là việc để làm sau. Chưa kiểm chứng trên điện thoại thật: thời gian chờ thực tế.
+- **Trạng thái sau khi quét xong (hành vi, không phải lỗi).** Khi đã có chữ, trạng thái là `showing` và nhãn trên màn quét trống; nhãn "Giữ yên máy để quét" không còn hiện. Khi cảnh đứng yên, màn không quét lại. Sau 30 giây không đổi cảnh, trạng thái thành tạm dừng với nhãn "Đã tạm dừng, chạm để quét tiếp"; chạm khung camera lúc đó mới quét lại. Nếu cảnh đổi và đứng yên, màn tự quét lại. Dùng mốc này khi đo mục 3 và mục 9.
+- **Thiếu thời gian chờ.** `capture()` (lệnh chụp của plugin camera) và đường dự phòng ML Kit không có thời gian chờ. Nếu một lần bị treo, màn quét trực tiếp kẹt ở "Đang đọc…" tới khi người dùng rời màn. Trên màn chính, nút camera và thanh tiến trình giữ nguyên tới khi việc đó kết thúc, và không có nút huỷ nên chỉ thoát bằng cách đóng app. Chưa kiểm chứng trên điện thoại thật.
+- **Quyền ghi âm và ghi ngoài bị gộp vào manifest.** Plugin camera khai báo `RECORD_AUDIO` và `WRITE_EXTERNAL_STORAGE` (tối đa SDK 28); manifest gộp của app có cả hai, dù app không ghi âm. Trước khi phát hành lên Play, cân nhắc `tools:node="remove"` cho hai quyền này. Chưa thử.
+- **`// ignore: deprecated_member_use` ở ba file sản xuất.** `capture_mode_sheet.dart`, `live_scan_page.dart` và `translation_views.dart` đều có dòng này, che cảnh báo deprecation của `package:flutter/material.dart` vốn được tính trong cơ sở 16 cảnh báo của analyze. Gỡ là việc để làm sau, cùng lúc với việc xử lý deprecation.
+- **Ảnh chụp từ quét tài liệu hoặc image_picker không bị xoá.** Code của app không xoá ảnh tạm do `DocumentScannerPhotoSource` và `ImagePickerPhotoSource` trả về (đã kiểm tra bằng đọc mã). Lỗi có sẵn trước nhánh này.
 - **Đua khi mở lại.** Rời màn rồi mở lại ngay có thể gây lỗi camera. Chưa tái hiện được ổn định (xem ket-qua.md).
-- **Ảnh JPEG bị rò.** Nếu lần chụp hoàn tất sau khi màn đã đóng thì ảnh tạm không bị xoá.
+- **Ảnh JPEG bị rò (đã sửa).** Trước đây, nếu lần chụp hoàn tất sau khi nguồn camera đã giải phóng thì ảnh tạm không bị xoá. Từ commit `14ea29d`, `CameraLiveSource.recordCapture` xoá ảnh đó và ném `StateError`. Test đơn vị chỉ gọi nhánh này sau `dispose`; không tái hiện được thời điểm đua thật trên camera.
 - **Xoá ảnh chụp cuối.** Khi màn đóng, ảnh chụp cuối có thể bị xoá trong lúc nhận dạng vẫn đang đọc nó (kết quả bị bỏ, không hiện).
 - **Lỗi camera sau khi đóng.** Một `CameraException` không phải lỗi quyền, xảy ra sau khi đóng, có thể hiện thông báo lỗi khi quay lại màn.
 - **Khoá mở lại có thể kẹt.** Nếu việc giải phóng camera không hoàn tất, cờ đang mở lại không được xoá, và lần mở sau bị bỏ qua.

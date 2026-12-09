@@ -133,7 +133,7 @@ Lấy các file theo nguồn sau:
 
   Plugin camera (`camera_android_camerax` 0.7.6+4) khai báo `CAMERA`, `RECORD_AUDIO` và `WRITE_EXTERNAL_STORAGE` (giới hạn `maxSdkVersion` 28) trong manifest của nó. Build debug thử cho thấy các quyền này được gộp vào app. Manifest gộp debug còn có `READ_EXTERNAL_STORAGE`, nhưng không plugin nào trong pub cache khai báo nó, nên chưa xác định nguồn. App không ghi âm, nhưng chưa thử gỡ `RECORD_AUDIO`.
 - Thư viện dịch ML Kit (`com.google.mlkit:translate` 17.0.3) khai báo `INTERNET` và `ACCESS_NETWORK_STATE` trong AAR của nó, nên được gộp tự động.
-- `minSdk`: giữ `flutter.minSdkVersion` (24 với Flutter 3.50.1), không thấp hơn 23.
+- `minSdk`: app tích hợp phải bảo đảm `minSdk` ≥ 23 (plugin camera). Repo này đặt `maxOf(flutter.minSdkVersion, 21)` trong `android/app/build.gradle.kts`; giá trị ra 24 chỉ vì mặc định `flutter.minSdkVersion` của Flutter SDK 3.50.1 là 24. Với Flutter SDK khác, kiểm tra lại giá trị này.
 - Lỗi AGP đã biết: `android/settings.gradle.kts` của repo này ghim Android Gradle Plugin 9.1.0 < 9.1.1 mà Flutter 3.50.1 yêu cầu. Theo ghi nhận trước đây (chưa chạy lại trong lần thử này), bản build đầy đủ bị chặn bởi kiểm tra phụ thuộc của Flutter. Cờ `--android-skip-build-dependency-validation` bỏ qua kiểm tra đó. Lần thử trên app mới dùng AGP 9.3.1 và đã build với cờ này. Chưa thử build không có cờ trên app đó.
 - Bản release: chưa kiểm chứng, và không hứa bản release chạy được. Flutter Gradle plugin bật minify cho bản release (`FlutterPlugin.kt`). Repo này có `android/app/proguard-rules.pro` giữ lớp ONNX Runtime, nhưng app tích hợp phải tự khai báo file này trong `buildTypes.release` nếu bật minify.
 
