@@ -1,0 +1,24 @@
+[
+  {
+    "id": "clear",
+    "image": "clear.png",
+    "ground_truth": "Hôm nay trời mưa nhỏ, em mang theo áo khoác và ô đi học sớm.",
+    "condition": "clear",
+    "writer": "Candara"
+  },
+  {
+    "id": "tilt_3",
+    "image": "tilt_3.png",
+    "ground_truth": "Bà ngoại thường kể chuyện về những ngày còn ở quê, nơi có cánh đồng lúa xanh mướt và dòng sông hiền hòa.",
+    "condition": "tilt_3",
+    "writer": "Candara",
+    "tilt_degrees": -3
+  },
+  {
+    "id": "long_line",
+    "image": "long_line.png",
+    "ground_truth": "Hôm nay trời mưa nhỏ, em mang theo áo khoác và ô đi học sớm. Bà ngoại thường kể chuyện về những ngày còn ở quê, nơi có cánh đồng lúa xanh mướt và dòng sông hiền hòa.",
+    "condition": "long_line",
+    "writer": "Candara"
+  }
+]

@@ -51,3 +51,6 @@ app.*.map.json
 vietocr_htr_v2/
 assets/models/spelling_best_int8.onnx
 assets/models/ocr/*.onnx
+
+# Synthetic Vietnamese OCR coverage set (regenerate with tools/make_vi_coverage_set.py)
+datasets/ocr_eval/synthetic_vi/
