@@ -39,8 +39,9 @@ class HandwritingApp extends StatelessWidget {
   }
 }
 
-/// The OCR screen without a [MaterialApp], so another app can push it onto its
-/// own [Navigator]. It builds its own [Scaffold].
+/// The OCR screen. It builds its own [Scaffold] but needs an ancestor
+/// [MaterialApp], or one that provides [ScaffoldMessenger] and [Theme], because
+/// the copy action calls `ScaffoldMessenger.of(context)`.
 class HandwritingOcrPage extends StatefulWidget {
   const HandwritingOcrPage({
     required this.photos,

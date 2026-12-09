@@ -1,9 +1,9 @@
-// Material is deprecated in this SDK; suppressed on this one import so the
-// new test file adds no analyzer finding (the page under test is Material).
+import 'dart:typed_data';
+
+// Project-wide Flutter material-package deprecation, also reported in the other tests; suppressed here so the analyze baseline stays 16.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nhandienchuviettay/features/spelling/domain/spelling_corrector.dart';
 import 'package:nhandienchuviettay/handwriting_ocr.dart';
 
 void main() {
@@ -28,31 +28,53 @@ void main() {
   test(
     'HandwritingOcrDependencies builds from fakes without touching ONNX',
     () {
-      const deps = HandwritingOcrDependencies(
-        photos: _FakePhotoSource(),
-        recognizer: _FakeRecognizer(),
-        corrector: _FakeCorrector(),
+      final photos = _FakePhotoSource();
+      final recognizer = _FakeRecognizer();
+      final corrector = _FakeCorrector();
+      final deps = HandwritingOcrDependencies(
+        photos: photos,
+        recognizer: recognizer,
+        corrector: corrector,
       );
 
-      expect(deps.photos, isA<PhotoSource>());
-      expect(deps.recognizer, isA<PhotoTextRecognizer>());
-      expect(deps.corrector, isA<SpellingCorrector>());
+      expect(deps.photos, same(photos));
+      expect(deps.recognizer, same(recognizer));
+      expect(deps.corrector, same(corrector));
     },
   );
 
-  test('barrel file exports the embedding surface', () {
+  test('barrel exports every type a host needs, without deep imports', () {
+    // OcrMetricsCallback is a typedef, so it is checked through the typed
+    // local below rather than as a Type literal.
     final exported = <Type>[
       HandwritingOcrPage,
       HandwritingOcrDependencies,
       PhotoSource,
       PhotoTextRecognizer,
       SpellingCorrector,
+      SpellingSuggestion,
       OcrPipelineOptions,
       VietOcrPhotoTextRecognizer,
       MlKitPhotoTextRecognizer,
+      VietOcrOnnxRuntime,
+      OcrTimingSnapshot,
     ];
-    expect(exported, hasLength(8));
-    expect(exported, contains(HandwritingOcrPage));
+    expect(exported, hasLength(11));
+
+    final VietOcrOnnxRuntime runtime = _FakeOnnxRuntime();
+    void sink(OcrTimingSnapshot snapshot) {}
+    final OcrMetricsCallback onMetrics = sink;
+    final recognizer = VietOcrPhotoTextRecognizer(
+      runtime: runtime,
+      fallback: _FakeRecognizer(),
+      options: const OcrPipelineOptions(),
+      onMetrics: onMetrics,
+    );
+    expect(recognizer.runtime, same(runtime));
+    expect(recognizer.onMetrics, same(onMetrics));
+
+    const suggestion = SpellingSuggestion(start: 0, end: 2, replacement: 'Em');
+    expect(suggestion.replacement, 'Em');
   });
 }
 
@@ -78,4 +100,19 @@ final class _FakeCorrector implements SpellingCorrector {
 
   @override
   Future<List<SpellingSuggestion>> suggest(String text) async => const [];
+}
+
+final class _FakeOnnxRuntime implements VietOcrOnnxRuntime {
+  @override
+  Future<Float32List> runDetector(
+    Float32List input,
+    int height,
+    int width,
+  ) async => Float32List(0);
+
+  @override
+  Future<String> recognizeLine(Float32List lineTensor, int width) async => '';
+
+  @override
+  Future<void> dispose() async {}
 }
