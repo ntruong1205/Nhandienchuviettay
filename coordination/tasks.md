@@ -5,7 +5,7 @@ Trạng thái dùng chung gồm `Chờ`, `Đang làm`, `Chờ review` và `Xong`
 | Mã | Phụ trách | Công việc | Phụ thuộc | Trạng thái | PR hoặc bàn giao |
 | --- | --- | --- | --- | --- | --- |
 | OCR-01 | Codex | Chuyển đồ án sang OCR camera và tích hợp bản thử nghiệm sửa chính tả tiếng Việt | | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |
-| OCR-02 | Thành viên 1 | Kiểm tra camera và ML Kit trên ảnh chữ viết tay từ thiết bị Android thật | OCR-01 | Chờ | |
+| OCR-02 | Thành viên 1 | Kiểm tra camera và ML Kit trên ảnh chữ viết tay từ thiết bị Android thật | OCR-01 | Chờ | Dự kiến trộn với `feat/ocr-02-kiem-chung-android-that` (dòng này và HANDOVER): giữ cả hai khi merge. |
 | OCR-03 | Thành viên 1 | Lập bộ ảnh có đáp án và đo CER cho nhiều điều kiện chụp | OCR-02 | Chờ | |
 | OCR-04 | Codex | Nâng cấp OCR chữ viết tay offline (khử lưới ô ly + DBNet + VietOCR ONNX) và sửa lỗi treo "Đang kiểm tra" của ONNX chính tả | OCR-01, SP-04 | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |
 | OCR-05 | Codex | Bộ benchmark đo tốc độ & độ chính xác (CER/WER) cho pipeline DBNet + VietOCR ONNX và telemetry trên Android | OCR-04 | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |

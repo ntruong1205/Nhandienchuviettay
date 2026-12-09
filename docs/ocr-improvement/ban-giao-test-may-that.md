@@ -109,7 +109,8 @@ Cách đọc: với ít ảnh, chênh lệch dưới khoảng 2 điểm % chưa 
 Với mỗi ca dưới đây, chụp, đọc kết quả app trên màn hình, ghi lại và đánh giá chủ quan:
 
 - **Chụp nghiêng:** giữ điện thoại nghiêng tự nhiên 3 đến 8 độ. Xem cả hai cấu hình.
-- **Dòng dài:** hai câu nối liền thành một dòng, tổng từ 90 ký tự trở lên. Đây là ca cắt dòng có tác dụng. Ghi số dòng app tách được (trong dòng `lines=` của log).
+- **Dòng dài:** hai câu nối liền thành một dòng, tổng từ 90 ký tự trở lên. Đây là ca cắt dòng có tác dụng. Dòng `lines=` không cho biết số mảnh sau khi tách, vì nó đếm hộp trước khi tách (`lineCount = boxes.length`). Muốn biết có tách không, so sánh chính văn bản đọc được giữa cấu hình 16 và 0. `steps=` tăng khi một dòng được tách, vì tổng bước giải mã cộng theo từng mảnh.
+- **Khoảng trắng chen giữa từ:** tìm khoảng trắng chen giữa một từ (ví dụ `M ặt`, `Ti ong`, `l ành`) và dấu câu có khoảng trắng thừa trước nó (ví dụ `khách . Giữa`). Đây là dấu hiệu của cắt dòng tại khoảng trống, và nó làm lỗi CER tăng. Ghi số lần gặp ở mỗi cấu hình trong cột Ghi chú của bảng A/B.
 - **Thiếu sáng:** tắt bớt đèn, không dùng flash. Ghi có đọc được không.
 - **Vở ô ly:** chụp cả đường kẻ ô. Ghi có đường kẻ nào bị đọc thành chữ không.
 - **Chữ hoa có dấu:** ví dụ "ĐỊA CHỈ: SỐ 12 ĐƯỜNG LÊ LỢI, PHƯỜNG ĐỒNG XUÂN, QUẬN HOÀN KIẾM." Ghi các chữ có dấu bị sai.
@@ -145,7 +146,7 @@ Mỗi phiên ONNX (det, enc, dec) được tạo lần đầu khi cần, với t
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | | | | | | | | | |
 
-**Dòng `[VietOcrMetrics]`:** `total` là tổng thời gian từ đọc ảnh đến kết quả. `pre` là tiền xử lý ảnh. `det` là DBNet (gồm nạp phiên det lần đầu). `box` là tách hộp dòng. `enc` và `dec` là tổng thời gian encoder và decoder trên tất cả dòng. `rec` là tổng nhận dạng. `lines` là số dòng. `steps` là tổng số bước giải mã trên tất cả dòng. `fallback=true` nghĩa là đã chuyển ML Kit, kèm `err=` nếu có lỗi. `steps` gần 128 cho một dòng có thể là chuỗi lặp, nên ghi lại ảnh và kết quả đó.
+**Dòng `[VietOcrMetrics]`:** `total` là tổng thời gian từ đọc ảnh đến kết quả. `pre` là tiền xử lý ảnh. `det` là DBNet (gồm nạp phiên det lần đầu). `box` là tách hộp dòng. `enc` và `dec` là tổng thời gian encoder và decoder trên tất cả dòng. `rec` là tổng nhận dạng. `lines` là số hộp dòng trước khi tách (không phải số mảnh). `steps` là tổng số bước giải mã trên tất cả mảnh, nên tăng khi một dòng bị tách. `fallback=true` nghĩa là đã chuyển ML Kit, kèm `err=` nếu có lỗi. `steps` gần 128 cho một dòng có thể là chuỗi lặp, nên ghi lại ảnh và kết quả đó.
 
 **Các cải tiến không đạt cổng, không cần thử trên điện thoại:**
 
