@@ -11,6 +11,10 @@ import 'dart:typed_data';
 /// length-normalised score, `score / ((5 + emitted) / 6) ^ lengthPenalty`,
 /// where `emitted` is the number of tokens after [sosId]. The result starts
 /// with [sosId] and never contains [eosId].
+///
+/// [nextLogProbs] must return log-softmax probabilities over the vocabulary
+/// (the Python runner applies log-softmax in `score_fn`). Raw logits would
+/// give wrong scores. Callers wiring this into the runtime must follow that.
 Future<List<int>> beamSearchDecode({
   required Future<Float32List> Function(List<int> prefix) nextLogProbs,
   required int beamWidth,

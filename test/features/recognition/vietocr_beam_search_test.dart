@@ -143,6 +143,51 @@ void main() {
     },
   );
 
+  test('cross-beam tie keeps the smaller token first at each step', () async {
+    // Every step ties on score. Token order (4 before 5, then 6 before 7)
+    // decides, so the surviving branch is [1, 5, 6], not [1, 4, 7].
+    final table = <String, Map<int, double>>{
+      '1': {4: 0.5, 5: 0.5},
+      '1,4': {7: 1.0},
+      '1,5': {6: 1.0},
+    };
+    expect(await _decode(table, beamWidth: 2), [1, 5, 6]);
+  });
+
+  test('max steps exhaustion returns the best active hypothesis', () async {
+    // No eos is ever emitted; maxSteps: 2 stops the decode and returns the
+    // active hypothesis without error.
+    final table = <String, Map<int, double>>{
+      '1': {4: 1.0},
+      '1,4': {4: 1.0},
+      '1,4,4': {4: 1.0},
+    };
+    for (final width in [1, 3]) {
+      final ids = await beamSearchDecode(
+        nextLogProbs: _scorer(table),
+        beamWidth: width,
+        maxSteps: 2,
+        sosId: _sos,
+        eosId: _eos,
+      );
+      expect(ids, [1, 4, 4], reason: 'width $width');
+    }
+  });
+
+  test(
+    'beam width larger than the usable tokens matches a small beam',
+    () async {
+      // Only tokens 4 and 5 have finite log-probs after sos (banned ids excluded).
+      final table = <String, Map<int, double>>{
+        '1': {4: 0.6, 5: 0.4},
+        '1,4': {2: 1.0},
+        '1,5': {2: 1.0},
+      };
+      expect(await _decode(table, beamWidth: 10), [1, 4]);
+      expect(await _decode(table, beamWidth: 2), [1, 4]);
+    },
+  );
+
   test('rejects a non-positive beam width', () async {
     await expectLater(_decode(_mainTable, beamWidth: 0), throwsArgumentError);
   });

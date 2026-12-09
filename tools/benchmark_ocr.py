@@ -487,6 +487,16 @@ def render_markdown_report(
     return "\n".join(lines) + "\n"
 
 
+def _beam_width_arg(value: str) -> int:
+    try:
+        width = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"không phải số nguyên: {value!r}")
+    if width < 1:
+        raise argparse.ArgumentTypeError(f"--beam-width phải >= 1, nhận {width}")
+    return width
+
+
 def main() -> None:
     _configure_stdio()
     parser = argparse.ArgumentParser(
@@ -522,7 +532,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--beam-width",
-        type=int,
+        type=_beam_width_arg,
         default=1,
         help="Độ rộng beam search; 1 = greedy (mặc định, giữ nguyên hành vi cũ).",
     )

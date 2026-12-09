@@ -308,6 +308,17 @@ class TestBenchmarkOcrCli(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(out_dir, "report.md")))
             self.assertFalse(os.path.exists(os.path.join(out_dir, "results_foo.json")))
 
+    def test_beam_width_below_one_is_rejected_before_any_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = self._write_min_manifest(tmp)
+            out_dir = os.path.join(tmp, "out")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+                self._run_main(["--beam-width", "0"], out_dir, manifest)
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn("--beam-width phải >= 1", err.getvalue())
+            self.assertFalse(os.path.exists(out_dir))
+
 
 if __name__ == "__main__":
     unittest.main()

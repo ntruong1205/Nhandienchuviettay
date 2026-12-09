@@ -481,6 +481,29 @@ class TestBeamSearchDecode(unittest.TestCase):
         with self.assertRaises(ValueError):
             beam_search_decode(_scripted_score_fn(_BEAM_MAIN_TABLE), 0, 8, _BEAM_SOS, _BEAM_EOS)
 
+    def test_cross_beam_tie_keeps_smaller_token_first_at_each_step(self) -> None:
+        # Every step ties on score. The smaller token (4 before 5, then 6 before 7)
+        # decides the order, so the surviving branch is [1, 5, 6], not [1, 4, 7].
+        table = {(1,): {4: 0.5, 5: 0.5}, (1, 4): {7: 1.0}, (1, 5): {6: 1.0}}
+        score = _scripted_score_fn(table)
+        self.assertEqual(beam_search_decode(score, 2, 8, _BEAM_SOS, _BEAM_EOS), [1, 5, 6])
+
+    def test_max_steps_exhaustion_returns_best_active_hypothesis(self) -> None:
+        # No eos is ever emitted; with max_steps=2 the decode stops and returns the
+        # active hypothesis (no eos, no error).
+        table = {(1,): {4: 1.0}, (1, 4): {4: 1.0}, (1, 4, 4): {4: 1.0}}
+        score = _scripted_score_fn(table)
+        self.assertEqual(beam_search_decode(score, 1, 2, _BEAM_SOS, _BEAM_EOS), [1, 4, 4])
+        self.assertEqual(beam_search_decode(score, 3, 2, _BEAM_SOS, _BEAM_EOS), [1, 4, 4])
+
+    def test_beam_width_larger_than_usable_tokens_matches_small_beam(self) -> None:
+        # Only tokens 4 and 5 have finite log-probs after sos (banned ids excluded).
+        # A width of 10 must not crash and must give the same result as width 2.
+        table = {(1,): {4: 0.6, 5: 0.4}, (1, 4): {2: 1.0}, (1, 5): {2: 1.0}}
+        score = _scripted_score_fn(table)
+        self.assertEqual(beam_search_decode(score, 10, 8, _BEAM_SOS, _BEAM_EOS), [1, 4])
+        self.assertEqual(beam_search_decode(score, 2, 8, _BEAM_SOS, _BEAM_EOS), [1, 4])
+
 
 class TestBeamSearchRunner(unittest.TestCase):
     def _runner(self, table: dict[tuple[int, ...], dict[int, float]], beam_width: int) -> OcrBenchmarkRunner:
