@@ -72,8 +72,7 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
     corrector: widget.corrector,
   );
   String? _original;
-
-  /// Ảnh của kết quả chụp hiện tại; null khi kết quả đến từ quét trực tiếp.
+  // Ảnh của kết quả chụp hiện tại; null khi kết quả đến từ quét trực tiếp.
   String? _photoPath;
   String? _ocrNotice;
   NoticeTone _ocrNoticeTone = NoticeTone.warning;

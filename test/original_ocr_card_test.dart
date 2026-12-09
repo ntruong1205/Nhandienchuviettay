@@ -5,6 +5,7 @@ import 'dart:typed_data';
 // Lỗi đang báo là deprecation của 'package:flutter/material.dart' (cùng kết quả với các file lib, nằm trong cơ sở 16 cảnh báo của analyze).
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:nhandienchuviettay/app/handwriting_app.dart';
@@ -61,7 +62,6 @@ void main() {
     testWidgets(
       'a capture shows the photo thumbnail beside the recognized text',
       (tester) async {
-        final semantics = tester.ensureSemantics();
         final png = writePng('captured.png');
         await tester.pumpWidget(
           _page(
@@ -80,14 +80,96 @@ void main() {
           find.descendant(of: thumbnail, matching: find.byType(Image)),
           findsOneWidget,
         );
-        // ListTile gộp ngữ nghĩa với tiêu đề thẻ, nên nhãn của ảnh nằm trong nhãn chung.
-        expect(
-          tester.getSemantics(thumbnail).label,
-          contains('Ảnh vừa chụp, chạm để phóng to'),
-        );
         expect(_thumbnailPath(tester), png);
         expect(tester.takeException(), isNull);
-        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'a screen reader can activate the thumbnail (tap action) to enlarge it',
+      (tester) async {
+        final png = writePng('sr.png');
+        await tester.pumpWidget(
+          _page(
+            photos: _QueuedPhotoSource([png]),
+            recognizer: _FakeRecognizer('Em là học xinh.'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _capture(tester);
+
+        final semantics = tester.ensureSemantics();
+        try {
+          // Nhãn khớp đúng từng ký tự: container: true tách nút ảnh khỏi tiêu đề thẻ.
+          final node = tester.getSemantics(
+            find.bySemanticsLabel('Ảnh vừa chụp, chạm để phóng to'),
+          );
+          expect(
+            node,
+            matchesSemantics(
+              label: 'Ảnh vừa chụp, chạm để phóng to',
+              isButton: true,
+              hasTapAction: true,
+            ),
+          );
+          node.owner!.performAction(node.id, SemanticsAction.tap);
+          await tester.pumpAndSettle();
+          expect(find.byType(InteractiveViewer), findsOneWidget);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'tapping the thumbnail does not toggle the tile; the arrow still does',
+      (tester) async {
+        final png = writePng('tile.png');
+        await tester.pumpWidget(
+          _page(
+            photos: _QueuedPhotoSource([png]),
+            recognizer: _FakeRecognizer('Em là học xinh.'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _capture(tester);
+        expect(_tileExpanded(tester), isFalse);
+
+        await tester.tap(find.byKey(const Key('ocr-photo-thumbnail')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Đóng'));
+        await tester.pumpAndSettle();
+        expect(_tileExpanded(tester), isFalse);
+
+        await tester.tap(find.byIcon(Icons.expand_more));
+        await tester.pumpAndSettle();
+        expect(_tileExpanded(tester), isTrue);
+      },
+    );
+
+    testWidgets(
+      'a recognizer exception during a new capture keeps the previous text and photo',
+      (tester) async {
+        final first = writePng('kept.png');
+        final second = writePng('failed.png');
+        await tester.pumpWidget(
+          _page(
+            photos: _QueuedPhotoSource([first, second]),
+            recognizer: _FailingSecondRecognizer('Em là học xinh.'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _capture(tester);
+
+        await _capture(tester);
+
+        expect(
+          find.text('Không nhận diện được ảnh. Hãy thử chụp lại.'),
+          findsOneWidget,
+        );
+        expect(_inputText(tester), 'Em là học xinh.');
+        expect(_thumbnailPath(tester), first);
+        expect(tester.takeException(), isNull);
       },
     );
 
@@ -221,6 +303,10 @@ void main() {
   });
 }
 
+/// Thẻ đang mở hay thu gọn: ExpansionTile chỉ dựng nội dung khi đã mở (chưa thu hẳn).
+bool _tileExpanded(WidgetTester tester) =>
+    find.byType(SelectableText).evaluate().isNotEmpty;
+
 String _inputText(WidgetTester tester) {
   return tester.widget<TextField>(find.byType(TextField)).controller!.text;
 }
@@ -339,6 +425,23 @@ final class _QueuedRecognizer implements PhotoTextRecognizer {
 }
 
 /// Camera giả cho màn quét trực tiếp: đẩy khung độ sáng bằng tay.
+/// Lượt đầu trả về [text]; từ lượt sau ném lỗi như một bộ nhận dạng hỏng.
+final class _FailingSecondRecognizer implements PhotoTextRecognizer {
+  _FailingSecondRecognizer(this.text);
+
+  final String text;
+  int _calls = 0;
+
+  @override
+  Future<String> recognize(String imagePath) async {
+    _calls++;
+    if (_calls > 1) {
+      throw StateError('OCR engine failed');
+    }
+    return text;
+  }
+}
+
 final class _FakeLiveCamera implements LiveCameraSource {
   final StreamController<LumaFrame> _frames =
       StreamController<LumaFrame>.broadcast();
@@ -354,5 +457,5 @@ final class _FakeLiveCamera implements LiveCameraSource {
   Future<String> capture() async => 'live.jpg';
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() => _frames.close();
 }

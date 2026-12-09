@@ -58,10 +58,14 @@ final class _PhotoThumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = SpellingThemeColors.of(context);
 
+    // onTap nằm trên chính nút ngữ nghĩa (excludeSemantics bỏ hành động của con);
+    // container: true tách nút khỏi tiêu đề ListTile. Chạm bằng ngón vẫn đi qua GestureDetector.
     return Semantics(
       label: 'Ảnh vừa chụp, chạm để phóng to',
       button: true,
+      container: true,
       excludeSemantics: true,
+      onTap: () => _showPhoto(context, path),
       child: GestureDetector(
         onTap: () => _showPhoto(context, path),
         child: SizedBox(
@@ -76,6 +80,7 @@ final class _PhotoThumbnail extends StatelessWidget {
                 File(path),
                 cacheWidth: 160,
                 fit: BoxFit.cover,
+                gaplessPlayback: true,
                 errorBuilder: _brokenImage,
               ),
             ),
