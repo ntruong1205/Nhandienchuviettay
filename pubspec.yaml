@@ -8,6 +8,7 @@ environment:
   flutter: ">=3.47.9"
 
 dependencies:
+  camera: ^0.12.2
   flutter:
     sdk: flutter
   flutter_onnxruntime: ^1.10.0

@@ -14,6 +14,18 @@ final class LumaFrame {
   final Uint8List luma;
 }
 
+enum LiveCameraUnavailableKind { permissionDenied, noCamera }
+
+/// Camera không dùng được và không do lỗi tạm: người dùng cần cấp quyền hoặc thiết bị không có camera.
+final class LiveCameraUnavailable implements Exception {
+  const LiveCameraUnavailable(this.kind);
+
+  final LiveCameraUnavailableKind kind;
+
+  @override
+  String toString() => 'LiveCameraUnavailable($kind)';
+}
+
 /// Nguồn ảnh trực tiếp: phát khung độ sáng và chụp ảnh tĩnh khi cần.
 abstract interface class LiveCameraSource {
   /// Phát tối đa khoảng 6 khung hình mỗi giây.

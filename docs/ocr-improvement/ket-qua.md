@@ -461,3 +461,12 @@ Trên cùng ba ảnh này, máy ảo không kém hơn desktop về CER trên ba 
 
 - Test chạy bên trong ứng dụng trên máy ảo, nên ảnh và `expected.json` phải nằm trong bundle để `rootBundle` đọc được. Cách khác là `adb push` vào bộ nhớ của app rồi đọc theo đường dẫn file. Cách này cần đường dẫn lưu trữ và quyền truy cập, và chưa được thử.
 - `rootBundle` qua tham số `readFileBytes` là cách chuẩn của Flutter. Chi phí: khoảng 129 KB (128 598 byte) có trong mọi bản build, kể cả release. Người review cần quyết định có chuyển khai báo này sang một flavor chỉ dành cho debug hay không.
+
+## Camera trực tiếp
+
+- Gói `camera` 0.12.2 (kéo theo `camera_android_camerax` 0.7.6+4, `camera_avfoundation` 0.11.1, `camera_platform_interface` 2.15.1, `camera_web` 0.3.6, `stream_transform` 2.1.2). Thêm bằng `flutter pub add camera` (không có cờ `--no-pub`), `pubspec.lock` chỉ thêm dòng.
+- Quyền: `android.permission.CAMERA` trong `AndroidManifest.xml`.
+- minSdk: không đổi. `camera_android_camerax` cần minSdk 23; dự án đang dùng `max(flutter.minSdkVersion, 21)`, tức 24 theo mặc định Flutter.
+- Build: `flutter build apk --debug --split-per-abi --android-skip-build-dependency-validation` thành công (exit 0), ra `app-armeabi-v7a-debug.apk`, `app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`. Không sửa Gradle/AGP.
+- Kiểm thử: `flutter test --no-pub` 145 test đạt, gồm 10 widget test màn quét (nguồn camera giả).
+- Chưa kiểm chứng trên điện thoại thật.
