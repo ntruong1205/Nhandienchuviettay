@@ -309,8 +309,9 @@ def build_results_payload(
     init_ms: dict[str, float],
     warmup_ms: float,
     tag: str = "",
+    run_options: dict | None = None,
 ) -> dict:
-    return {
+    payload = {
         "tag": tag,
         "session_init_ms": init_ms,
         "warmup_ms": warmup_ms,
@@ -318,6 +319,9 @@ def build_results_payload(
         "char_report": char_report,
         "records": records,
     }
+    if run_options is not None:
+        payload["run_options"] = run_options
+    return payload
 
 
 def _render_char_section(char_report: dict) -> list[str]:
@@ -517,6 +521,17 @@ def main() -> None:
         help="Ước lượng góc nghiêng trang và xoay thẳng trước khi nhận dạng (chỉ khi |góc| >= 0.75).",
     )
     parser.add_argument(
+        "--beam-width",
+        type=int,
+        default=1,
+        help="Độ rộng beam search; 1 = greedy (mặc định, giữ nguyên hành vi cũ).",
+    )
+    parser.add_argument(
+        "--ban-special",
+        action="store_true",
+        help="Đối chứng: cấm pad/sos/mask khi giải mã greedy (beam > 1 luôn cấm).",
+    )
+    parser.add_argument(
         "--tag",
         default="",
         help="Nhãn ghi vào tên file báo cáo, ví dụ baseline -> results_baseline.json, report_baseline.md.",
@@ -537,6 +552,8 @@ def main() -> None:
         intra_op_threads=args.threads,
         max_line_aspect=args.max_line_aspect,
         deskew=args.deskew,
+        beam_width=args.beam_width,
+        ban_special=args.ban_special,
     )
     warmup_ms = runner.warmup(runs=args.warmup)
 
@@ -557,6 +574,7 @@ def main() -> None:
         init_ms=runner.session_init_ms,
         warmup_ms=warmup_ms,
         tag=args.tag,
+        run_options={"beam_width": args.beam_width, "ban_special": args.ban_special, "max_line_aspect": args.max_line_aspect, "deskew": args.deskew},
     )
     results_name, report_name = results_file_names(args.tag)
     with open(os.path.join(args.out_dir, results_name), "w", encoding="utf-8") as f:

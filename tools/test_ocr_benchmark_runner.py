@@ -1,7 +1,9 @@
 import hashlib
+import math
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -9,6 +11,7 @@ from PIL import Image, ImageDraw
 from ocr_benchmark_runner import (
     LineBox,
     OcrBenchmarkRunner,
+    beam_search_decode,
     OcrModelPaths,
     decode_token_ids,
     estimate_skew_degrees,
@@ -369,6 +372,146 @@ class TestPageDeskew(unittest.TestCase):
             _seeded_noise_image().save(noise_path)
             self.assertEqual(runner.run_image(blank_path).raw_text, "")
             self.assertEqual(runner.run_image(noise_path).raw_text, "")
+
+
+class _ScriptedDecoderSession:
+    """Fake decoder session: returns log-probs from a table keyed by the token prefix.
+
+    Prefixes missing from the table end the sequence (eos has probability 1).
+    """
+
+    def __init__(self, table: dict[tuple[int, ...], dict[int, float]]) -> None:
+        self.table = table
+
+    def get_inputs(self) -> list[SimpleNamespace]:
+        return [SimpleNamespace(name="tokens"), SimpleNamespace(name="memory")]
+
+    def run(self, _outputs, feed):
+        prefix = tuple(int(t) for t in feed["tokens"].reshape(-1))
+        return [_scripted_logp(self.table, prefix).reshape(1, -1)]
+
+
+class _FakeEncoderSession:
+    def get_inputs(self) -> list[SimpleNamespace]:
+        return [SimpleNamespace(name="image")]
+
+    def run(self, _outputs, _feed):
+        return [np.zeros((1, 1, 256), dtype=np.float32)]
+
+
+_BEAM_VOCAB = ["<pad>", "<sos>", "<eos>", "<mask>", "A", "B", "C", "D"]
+_BEAM_SOS, _BEAM_EOS = 1, 2
+_BEAM_MAIN_TABLE: dict[tuple[int, ...], dict[int, float]] = {
+    (1,): {4: 0.55, 5: 0.45},
+    (1, 4): {2: 0.26, 6: 0.25, 7: 0.25, 5: 0.24},
+    (1, 5): {2: 0.9, **{t: 0.1 / 7 for t in (0, 1, 3, 4, 5, 6, 7)}},
+}
+
+
+def _scripted_logp(table: dict[tuple[int, ...], dict[int, float]], prefix: tuple[int, ...]) -> np.ndarray:
+    probs = table.get(prefix, {_BEAM_EOS: 1.0})
+    logp = np.full(len(_BEAM_VOCAB), -np.inf, dtype=np.float32)
+    for token, p in probs.items():
+        logp[token] = np.float32(math.log(p))
+    return logp
+
+
+def _scripted_score_fn(table: dict[tuple[int, ...], dict[int, float]]):
+    return lambda prefix: _scripted_logp(table, tuple(prefix))
+
+
+def _greedy_reference_ids(score_fn, max_steps: int) -> list[int]:
+    ids = [_BEAM_SOS]
+    for _ in range(max_steps):
+        best = int(np.argmax(score_fn(list(ids))))
+        if best == _BEAM_EOS:
+            break
+        ids.append(best)
+    return ids
+
+
+class TestBeamSearchDecode(unittest.TestCase):
+    def test_beam_one_is_greedy_and_beam_two_finds_better_branch(self) -> None:
+        score = _scripted_score_fn(_BEAM_MAIN_TABLE)
+        self.assertEqual(beam_search_decode(score, 1, 8, _BEAM_SOS, _BEAM_EOS), [1, 4])
+        self.assertEqual(beam_search_decode(score, 2, 8, _BEAM_SOS, _BEAM_EOS), [1, 5])
+
+    def test_beam_one_matches_greedy_reference_ids(self) -> None:
+        score = _scripted_score_fn(_BEAM_MAIN_TABLE)
+        self.assertEqual(
+            beam_search_decode(score, 1, 8, _BEAM_SOS, _BEAM_EOS),
+            _greedy_reference_ids(score, 8),
+        )
+
+    def test_eos_first_step_returns_only_sos(self) -> None:
+        table = {(1,): {2: 0.7, 4: 0.3}}
+        score = _scripted_score_fn(table)
+        for width in (1, 2, 3):
+            self.assertEqual(beam_search_decode(score, width, 8, _BEAM_SOS, _BEAM_EOS), [1])
+
+    def test_banned_ids_never_chosen_even_when_most_probable(self) -> None:
+        table = {(1,): {0: 0.6, 3: 0.3, 4: 0.1}, (1, 4): {2: 1.0}}
+        score = _scripted_score_fn(table)
+        for width in (1, 2, 3):
+            ids = beam_search_decode(score, width, 8, _BEAM_SOS, _BEAM_EOS)
+            self.assertEqual(ids, [1, 4], msg=f"beam_width={width}")
+            self.assertFalse({0, 3} & set(ids))
+
+    def test_equal_score_branches_are_deterministic_and_prefer_smaller_token(self) -> None:
+        table = {(1,): {6: 0.5, 7: 0.5}, (1, 6): {2: 1.0}, (1, 7): {2: 1.0}}
+        score = _scripted_score_fn(table)
+        results = {tuple(beam_search_decode(score, 2, 8, _BEAM_SOS, _BEAM_EOS)) for _ in range(5)}
+        self.assertEqual(results, {(1, 6)})
+        self.assertEqual(beam_search_decode(score, 1, 8, _BEAM_SOS, _BEAM_EOS), [1, 6])
+
+    def test_length_penalty_lets_longer_hypothesis_win_only_when_enabled(self) -> None:
+        # Raw scores: [1,4] = -1.0217 (1 token), [1,5,6] = -1.0498 (2 tokens).
+        # Penalty 0.6 divides by ((5 + tokens) / 6) ** 0.6: 1.0 and 1.0969.
+        table = {
+            (1,): {4: 0.6, 5: 0.4},
+            (1, 4): {2: 0.6, 6: 0.4},
+            (1, 5): {6: 0.875, 7: 0.125},
+            (1, 5, 6): {2: 1.0},
+        }
+        score = _scripted_score_fn(table)
+        self.assertEqual(beam_search_decode(score, 2, 8, _BEAM_SOS, _BEAM_EOS, length_penalty=0.0), [1, 4])
+        self.assertEqual(beam_search_decode(score, 2, 8, _BEAM_SOS, _BEAM_EOS), [1, 5, 6])
+
+    def test_rejects_non_positive_beam_width(self) -> None:
+        with self.assertRaises(ValueError):
+            beam_search_decode(_scripted_score_fn(_BEAM_MAIN_TABLE), 0, 8, _BEAM_SOS, _BEAM_EOS)
+
+
+class TestBeamSearchRunner(unittest.TestCase):
+    def _runner(self, table: dict[tuple[int, ...], dict[int, float]], beam_width: int) -> OcrBenchmarkRunner:
+        runner = OcrBenchmarkRunner.__new__(OcrBenchmarkRunner)
+        runner.enc_session = _FakeEncoderSession()
+        runner.dec_session = _ScriptedDecoderSession(table)
+        runner.vocab = _BEAM_VOCAB
+        runner.max_decode_steps = 8
+        runner.beam_width = beam_width
+        runner.ban_special = False
+        return runner
+
+    def test_beam_width_one_keeps_greedy_text_and_steps(self) -> None:
+        runner = self._runner(_BEAM_MAIN_TABLE, beam_width=1)
+        text, steps, _, _ = runner._recognize_line(np.zeros((1, 3, 32, 8), dtype=np.float32))
+        self.assertEqual(text, "A")
+        self.assertEqual(steps, 2)
+
+    def test_ban_special_greedy_never_emits_pad_sos_or_mask(self) -> None:
+        table = {(1,): {0: 0.6, 3: 0.3, 4: 0.1}, (1, 4): {2: 1.0}}
+        runner = self._runner(table, beam_width=1)
+        runner.ban_special = True
+        text, steps, _, _ = runner._recognize_line(np.zeros((1, 3, 32, 8), dtype=np.float32))
+        self.assertEqual(text, "A")
+        self.assertEqual(steps, 2)
+
+    def test_beam_width_two_decodes_through_beam_search_and_counts_calls(self) -> None:
+        runner = self._runner(_BEAM_MAIN_TABLE, beam_width=2)
+        text, steps, _, _ = runner._recognize_line(np.zeros((1, 3, 32, 8), dtype=np.float32))
+        self.assertEqual(text, "B")
+        self.assertEqual(steps, 3)
 
 
 if __name__ == "__main__":

@@ -40,6 +40,64 @@ def decode_token_ids(ids: list[int], vocab: list[str]) -> str:
             chars.append(vocab[token_id])
     return "".join(chars)
 
+def _length_normalized(score: float, ids: list[int], length_penalty: float) -> float:
+    emitted = len(ids) - 1
+    return score / (((5 + emitted) / 6) ** length_penalty)
+
+
+def beam_search_decode(
+    score_fn,
+    beam_width: int,
+    max_steps: int,
+    sos_id: int,
+    eos_id: int,
+    banned_ids=(_PAD_ID, _SOS_ID, _MASK_ID),
+    length_penalty: float = 0.6,
+) -> list[int]:
+    """Beam search over token ids; returns ids starting with sos_id, without eos_id.
+
+    score_fn(prefix) returns log-probs over the vocabulary for the next token.
+    Each step ranks all non-banned expansions of the active beams by total log-prob
+    (ties: smaller token id, then earlier beam) and keeps the top beam_width.
+    An expansion that emits eos_id finishes its hypothesis; the others stay active.
+    The final choice maximises the length-normalised score.
+    """
+    if beam_width < 1:
+        raise ValueError("beam_width must be >= 1")
+    banned = frozenset(banned_ids)
+    active: list[tuple[float, list[int]]] = [(0.0, [sos_id])]
+    finished: list[tuple[float, list[int]]] = []
+    for _ in range(max_steps):
+        if not active:
+            break
+        expansions: list[tuple[float, int, int]] = []
+        for beam_index, (score, ids) in enumerate(active):
+            logp = np.asarray(score_fn(list(ids)), dtype=np.float64)
+            for token in range(len(logp)):
+                if token in banned or not math.isfinite(float(logp[token])):
+                    continue
+                expansions.append((score + float(logp[token]), token, beam_index))
+        expansions.sort(key=lambda e: (-e[0], e[1], e[2]))
+        next_active: list[tuple[float, list[int]]] = []
+        for total, token, beam_index in expansions[:beam_width]:
+            ids = active[beam_index][1]
+            if token == eos_id:
+                finished.append((total, ids))
+            else:
+                next_active.append((total, ids + [token]))
+        active = next_active
+    pool = finished + active
+    if not pool:
+        return [sos_id]
+    best_score, best_ids = pool[0]
+    best_norm = _length_normalized(best_score, best_ids, length_penalty)
+    for score, ids in pool[1:]:
+        norm = _length_normalized(score, ids, length_penalty)
+        if norm > best_norm:
+            best_norm, best_ids = norm, ids
+    return list(best_ids)
+
+
 _TONE_NORM = (
     ("òa", "oà"),
     ("óa", "oá"),
@@ -696,9 +754,13 @@ class OcrBenchmarkRunner:
         spell_passes: int = 2,
         max_line_aspect: int = 0,
         deskew: bool = False,
+        beam_width: int = 1,
+        ban_special: bool = False,
     ) -> None:
         self.paths = paths or OcrModelPaths()
         self.max_decode_steps = max_decode_steps
+        self.beam_width = beam_width
+        self.ban_special = ban_special
         self.max_line_aspect = max_line_aspect
         self.deskew = deskew
         self.spell_threshold = spell_threshold
@@ -790,6 +852,8 @@ class OcrBenchmarkRunner:
         return (time.perf_counter() - t0) * 1000.0
 
     def _recognize_line(self, line_tensor: np.ndarray) -> tuple[str, int, float, float]:
+        if self.beam_width > 1:
+            return self._recognize_line_beam(line_tensor)
         enc_name = self.enc_session.get_inputs()[0].name
         dec_inputs = self.dec_session.get_inputs()
         dec_tok_name = dec_inputs[0].name
@@ -810,6 +874,9 @@ class OcrBenchmarkRunner:
                 None, {dec_tok_name: tok, dec_mem_name: memory}
             )[0]
             last_logits = logits.reshape(-1, vocab_size)[-1]
+            if self.ban_special:
+                last_logits = last_logits.copy()
+                last_logits[[_PAD_ID, _SOS_ID, _MASK_ID]] = -np.inf
             best_id = int(np.argmax(last_logits))
             if best_id == _EOS_ID:
                 break
@@ -817,6 +884,43 @@ class OcrBenchmarkRunner:
         dec_ms = (time.perf_counter() - t_dec) * 1000.0
 
         return decode_token_ids(ids, self.vocab), steps, enc_ms, dec_ms
+
+    def _recognize_line_beam(self, line_tensor: np.ndarray) -> tuple[str, int, float, float]:
+        enc_name = self.enc_session.get_inputs()[0].name
+        dec_inputs = self.dec_session.get_inputs()
+        dec_tok_name = dec_inputs[0].name
+        dec_mem_name = dec_inputs[1].name
+
+        t_enc = time.perf_counter()
+        memory = self.enc_session.run(None, {enc_name: line_tensor})[0]
+        enc_ms = (time.perf_counter() - t_enc) * 1000.0
+
+        vocab_size = len(self.vocab)
+        calls = 0
+
+        def score_fn(prefix: list[int]) -> np.ndarray:
+            nonlocal calls
+            calls += 1
+            tok = np.asarray(prefix, dtype=np.int64).reshape(len(prefix), 1)
+            logits = self.dec_session.run(
+                None, {dec_tok_name: tok, dec_mem_name: memory}
+            )[0]
+            last = logits.reshape(-1, vocab_size)[-1].astype(np.float64)
+            shifted = last - last.max()
+            logp = shifted - math.log(float(np.exp(shifted).sum()))
+            return logp.astype(np.float32)
+
+        t_dec = time.perf_counter()
+        ids = beam_search_decode(
+            score_fn,
+            beam_width=self.beam_width,
+            max_steps=self.max_decode_steps,
+            sos_id=_SOS_ID,
+            eos_id=_EOS_ID,
+        )
+        dec_ms = (time.perf_counter() - t_dec) * 1000.0
+
+        return decode_token_ids(ids, self.vocab), calls, enc_ms, dec_ms
 
     def _recognize_box(
         self, page: dict, box: LineBox

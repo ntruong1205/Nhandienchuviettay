@@ -306,4 +306,19 @@ Chưa chạy (đây là mốc của Task 6, sẽ ghi sau khi có thay đổi).
 
 ## Giao diện decoder
 
-Chưa chạy (sẽ ghi khi có thay đổi giao diện decoder).
+Đo bằng `onnxruntime` 1.31.0 trên `assets/models/ocr/vietocr_decoder_fp16.onnx` và encoder cùng thư mục, một ảnh dòng ngẫu nhiên (1x3x32x200) qua encoder để có `memory` thật:
+
+```
+python -c "import numpy as np, onnxruntime as ort; d=ort.InferenceSession('assets/models/ocr/vietocr_decoder_fp16.onnx', providers=['CPUExecutionProvider']); e=ort.InferenceSession('assets/models/ocr/vietocr_encoder_fp16.onnx', providers=['CPUExecutionProvider']); [print(i.name,i.type,i.shape) for i in d.get_inputs()+d.get_outputs()]"
+```
+
+| Tên | Kiểu | Hình dạng | Trục động |
+| --- | --- | --- | --- |
+| `tokens` (đầu vào) | int64 | `[seq_len_tgt, batch]` | có: `seq_len_tgt`, `batch` |
+| `memory` (đầu vào) | float32 | `[seq_len_src, batch, 256]` | có: `seq_len_src`, `batch` |
+| `logits` (đầu ra) | float32 | `[batch, 233]` | có: `batch` |
+
+- Đầu ra chỉ có vị trí cuối cùng (không có trục độ dài), nên không cần cắt. Logit chưa chuẩn hóa: cần log-softmax.
+- Batch động: chạy được với batch 2 (`memory` và `tokens` ghép đôi), hai hàng đầu ra bằng nhau khi đầu vào bằng nhau.
+- Encoder: đầu vào `image` float32 `[batch, 3, 32, width]`, đầu ra `memory` float32 `[seq_len, batch, 256]`.
+- Mã hiện tại (`_recognize_line`) gọi decoder với toàn bộ tiền tố mỗi bước (không có KV cache), và đọc `reshape(-1, 233)[-1]`.
