@@ -195,7 +195,42 @@ Chưa chạy (đây là mốc của Task 4, sẽ ghi sau khi có thay đổi).
 
 ## Cắt dòng dài
 
-Chưa chạy (đây là mốc của Task 5, sẽ ghi sau khi có thay đổi).
+Cổng quyết định (`--max-line-aspect`, 0 = tắt). Cùng bộ trọng số ở trên, không đổi. Bộ con 152 mục (nhóm `paired` 144 + `long_line` 8) tạo bằng `out/gate/make_manifest.py`, không commit. Mỗi lần đo chạy:
+
+```
+python tools/benchmark_ocr.py --manifest out/gate/manifest-gate.json --out-dir out/gate/a<N> --tag gate-a<N> --warmup 1 --runs 1 --max-line-aspect <N>
+```
+
+với N = 0 (đối chứng), 12, 16, 24. Đầu ra thô: `out/gate/a<N>/results_gate-a<N>.json`, `out/gate/run-a<N>.log` (không commit). Đối chiếu: đo `a0` cho cùng nội dung dự đoán như `out/baseline-paired` trên 152/152 mục, nên việc tách `run_image` thành `_recognize_box` không đổi kết quả khi tắt cờ.
+
+Micro-CER (%), tính theo bản ghi; cột Paired loại nhóm letters:
+
+| Cấu hình | clear | tilt_2 | tilt_5 | dim | grid | blur | Paired (144) | long_line (8) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline (bảng trên) | 1.64 | 0.18 | 3.38 | 1.64 | 1.28 | 3.19 | 1.89 | 47.54 |
+| a0 (đối chứng, tắt) | 1.64 | 0.18 | 3.38 | 1.64 | 1.28 | 3.19 | 1.89 | 47.54 |
+| a12 | 1.64 | **35.31** | 3.38 | 1.64 | 1.28 | 3.19 | 7.74 | 23.54 |
+| a16 | 1.64 | 0.18 | 3.38 | 1.64 | 1.28 | 3.19 | 1.89 | 24.11 |
+| a24 | 1.64 | 0.18 | 3.38 | 1.64 | 1.28 | 3.19 | 1.89 | 25.60 |
+
+Quyết định: **CHẤP NHẬN maxAspect = 16.**
+- a12 có long_line thấp nhất (23.54%) nhưng `tilt_2` tăng từ 0.18% lên 35.31% (+35.1 điểm), vượt ngưỡng 0.5 điểm, nên bị loại. Nguyên nhân chưa điều tra.
+- a16 và a24 không làm thay đổi điều kiện paired nào. Trong số đạt cổng, a16 có long_line thấp hơn (24.11% so với 25.60%).
+- Lưu ý: long_line chỉ có 8 mẫu, nên 24.11% chưa đủ tin cậy để kết luận; số này là con số đo được, không phải CER chữ viết tay.
+
+Độ dài dự đoán so với nhãn, `long_line`, ký tự sau chuẩn hóa:
+
+| Cấu hình | Nhãn TB | Nhãn min-max | Dự đoán TB | Dự đoán min-max | Tỷ lệ TB (dự đoán / nhãn) | CER TB theo mẫu (%) |
+| --- | ---: | --- | ---: | --- | ---: | ---: |
+| a0 | 109.4 | 90-137 | 58.9 | 46-75 | 0.54 | 47.4 |
+| a16 | 109.4 | 90-137 | 86.1 | 50-139 | 0.79 | 27.9 |
+
+Theo từng mẫu với a16 (dự đoán / nhãn, ký tự; CER %):
+- `long_line_004`, `006`, `007`: 139 / 136, 139 / 137, 138 / 137; CER 2.9, 2.2, 0.7. Ba mẫu này đã đạt gần đủ độ dài.
+- `long_line_005`: 61 / 90; CER 32.2 (trước là 48.9).
+- `long_line_000` đến `003`: không đổi so với a0 (50 / 91, 55 / 98, 54 / 90, 53 / 96). Chưa rõ vì sao hộp không được cắt (chưa điều tra).
+
+Kết luận có giới hạn: cắt dòng tại khoảng trống làm tăng độ dài dự đoán (tỷ lệ 0.54 lên 0.79) và giảm CER long_line từ 47.54% xuống 24.11%. Mục tiêu tỷ lệ tiến về 1.0 chưa đạt. Bốn mẫu long_line chưa được cắt vẫn còn ngắn, và chưa rõ nguyên nhân.
 
 ## Beam search
 

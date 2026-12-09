@@ -437,6 +437,74 @@ def _suppress_contained_boxes(
     return kept[:max_lines]
 
 
+_INK_THRESHOLD = 35.0
+
+
+def split_wide_boxes(
+    boxes: list[LineBox],
+    *,
+    clean_dark: np.ndarray,
+    det_w: int,
+    det_h: int,
+    work_w: int,
+    work_h: int,
+    max_aspect: int,
+) -> list[LineBox]:
+    """Mirror HandwritingImagePreprocessor.splitWideBoxes.
+
+    A box with width > max_aspect * height is cut at a blank column (no ink in
+    the box's full height) inside a blank run of at least 0.6 * height columns,
+    nearest to the ideal equal division point. Pieces keep the box's top and
+    bottom. Boxes that cannot be cut are kept whole. max_aspect <= 0 is off.
+    """
+    if max_aspect <= 0:
+        return list(boxes)
+    out: list[LineBox] = []
+    for box in boxes:
+        r0 = box.top * det_h // work_h
+        r1 = min(det_h, max(r0 + 1, -((-box.bottom * det_h) // work_h)))
+        col_ink = (clean_dark[r0:r1, :] > _INK_THRESHOLD).any(axis=0)
+
+        def blank(x: int) -> bool:
+            return not bool(col_ink[min(det_w - 1, x * det_w // work_w)])
+
+        out.extend(_split_box_at_gaps(box, blank, max_aspect))
+    return out
+
+
+def _split_box_at_gaps(box: LineBox, blank, max_aspect: int) -> list[LineBox]:
+    h = box.height
+    w = box.width
+    if h <= 0 or w <= max_aspect * h:
+        return [box]
+    n = -((-w) // (max_aspect * h))
+    ideal = box.left + w // n
+    lo = box.left + 1
+    hi = box.right - 1
+    best_cut: int | None = None
+    best_dist = 0
+    run_start: int | None = None
+    for x in range(lo, hi + 2):
+        is_blank = x <= hi and blank(x)
+        if is_blank and run_start is None:
+            run_start = x
+        elif not is_blank and run_start is not None:
+            run_end = x - 1
+            if (run_end - run_start + 1) * 5 >= 3 * h:
+                cut = min(max(ideal, run_start), run_end)
+                dist = abs(cut - ideal)
+                if best_cut is None or dist < best_dist:
+                    best_cut, best_dist = cut, dist
+            run_start = None
+    if best_cut is None:
+        return [box]
+    left_piece = LineBox(box.left, box.top, best_cut, box.bottom)
+    right_piece = LineBox(best_cut, box.top, box.right, box.bottom)
+    return _split_box_at_gaps(left_piece, blank, max_aspect) + _split_box_at_gaps(
+        right_piece, blank, max_aspect
+    )
+
+
 def prepare_line_tensor(
     work_rgb: np.ndarray, box: LineBox
 ) -> tuple[np.ndarray, int]:
@@ -511,9 +579,11 @@ class OcrBenchmarkRunner:
         max_decode_steps: int = 128,
         spell_threshold: float = 0.55,
         spell_passes: int = 2,
+        max_line_aspect: int = 0,
     ) -> None:
         self.paths = paths or OcrModelPaths()
         self.max_decode_steps = max_decode_steps
+        self.max_line_aspect = max_line_aspect
         self.spell_threshold = spell_threshold
         self.spell_passes = spell_passes
         self.session_init_ms: dict[str, float] = {}
@@ -630,6 +700,37 @@ class OcrBenchmarkRunner:
         dec_ms = (time.perf_counter() - t_dec) * 1000.0
 
         return decode_token_ids(ids, self.vocab), steps, enc_ms, dec_ms
+
+    def _recognize_box(
+        self, page: dict, box: LineBox
+    ) -> tuple[str, int, float, float]:
+        if self.max_line_aspect > 0:
+            pieces = split_wide_boxes(
+                [box],
+                clean_dark=page["clean_dark"],
+                det_w=page["det_width"],
+                det_h=page["det_height"],
+                work_w=page["work_width"],
+                work_h=page["work_height"],
+                max_aspect=self.max_line_aspect,
+            )
+        else:
+            pieces = [box]
+
+        texts: list[str] = []
+        steps_total = 0
+        enc_ms_total = 0.0
+        dec_ms_total = 0.0
+        for piece in pieces:
+            line_tensor, _ = prepare_line_tensor(page["work_rgb"], piece)
+            text, steps, enc_ms, dec_ms = self._recognize_line(line_tensor)
+            steps_total += steps
+            enc_ms_total += enc_ms
+            dec_ms_total += dec_ms
+            cleaned = text.strip()
+            if cleaned:
+                texts.append(cleaned)
+        return " ".join(texts), steps_total, enc_ms_total, dec_ms_total
 
     def _correct_text(self, text: str) -> str:
         if self.spell_session is None or not text.strip():
@@ -760,14 +861,12 @@ class OcrBenchmarkRunner:
         dec_ms_total = 0.0
         dec_steps_total = 0
         for box in boxes:
-            line_tensor, _ = prepare_line_tensor(page["work_rgb"], box)
-            text, steps, enc_ms, dec_ms = self._recognize_line(line_tensor)
+            text, steps, enc_ms, dec_ms = self._recognize_box(page, box)
             enc_ms_total += enc_ms
             dec_ms_total += dec_ms
             dec_steps_total += steps
-            cleaned = text.strip()
-            if cleaned:
-                line_texts.append(cleaned)
+            if text:
+                line_texts.append(text)
 
         raw_text = "\n".join(line_texts)
 

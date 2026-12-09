@@ -506,6 +506,12 @@ def main() -> None:
     parser.add_argument("--save-overlays", action="store_true")
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument(
+        "--max-line-aspect",
+        type=int,
+        default=0,
+        help="Cắt dòng có width/height > giá trị này tại khoảng trống mực; 0 = tắt.",
+    )
+    parser.add_argument(
         "--tag",
         default="",
         help="Nhãn ghi vào tên file báo cáo, ví dụ baseline -> results_baseline.json, report_baseline.md.",
@@ -524,6 +530,7 @@ def main() -> None:
     runner = OcrBenchmarkRunner(
         enable_spelling=args.with_spelling,
         intra_op_threads=args.threads,
+        max_line_aspect=args.max_line_aspect,
     )
     warmup_ms = runner.warmup(runs=args.warmup)
 

@@ -6,11 +6,13 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from ocr_benchmark_runner import (
+    LineBox,
     OcrBenchmarkRunner,
     OcrModelPaths,
     decode_token_ids,
     extract_line_boxes,
     preprocess_page,
+    split_wide_boxes,
 )
 
 
@@ -96,6 +98,138 @@ class TestOcrBenchmarkRunner(unittest.TestCase):
 
         boxes = extract_line_boxes(prob, dark, work_w=det_w, work_h=det_h)
         self.assertEqual(len(boxes), 1)
+
+    def test_split_wide_boxes_cuts_over_wide_line_at_ink_gap(self) -> None:
+        # 1200x40 box, aspect 30 > 16: ink everywhere except a 30-column gap at 600..629.
+        dark = np.full((40, 1200), 180.0, dtype=np.float32)
+        dark[:, 600:630] = 0.0
+        boxes = split_wide_boxes(
+            [LineBox(0, 0, 1200, 40)],
+            clean_dark=dark,
+            det_w=1200,
+            det_h=40,
+            work_w=1200,
+            work_h=40,
+            max_aspect=16,
+        )
+        self.assertEqual(boxes, [LineBox(0, 0, 600, 40), LineBox(600, 0, 1200, 40)])
+        self.assertEqual(boxes[0].right, boxes[1].left)
+
+    def test_split_wide_boxes_keeps_one_word_box_unchanged(self) -> None:
+        dark = np.full((40, 80), 180.0, dtype=np.float32)
+        dark[:, 40:70] = 0.0
+        box = LineBox(0, 0, 80, 40)
+        self.assertEqual(
+            split_wide_boxes(
+                [box], clean_dark=dark, det_w=80, det_h=40, work_w=80, work_h=40, max_aspect=16
+            ),
+            [box],
+        )
+
+    def test_split_wide_boxes_keeps_box_within_max_aspect_even_with_gap(self) -> None:
+        # Very short box: 300x20 has aspect 15 <= 16, so it must not be split.
+        dark = np.full((20, 300), 180.0, dtype=np.float32)
+        dark[:, 140:170] = 0.0
+        box = LineBox(0, 0, 300, 20)
+        self.assertEqual(
+            split_wide_boxes(
+                [box], clean_dark=dark, det_w=300, det_h=20, work_w=300, work_h=20, max_aspect=16
+            ),
+            [box],
+        )
+
+    def test_split_wide_boxes_keeps_long_box_without_wide_enough_gap(self) -> None:
+        # Gaps of 10 columns are below 0.6 * 40 = 24, so the box stays whole.
+        dark = np.full((40, 1200), 180.0, dtype=np.float32)
+        for start in (300, 600, 900):
+            dark[:, start : start + 10] = 0.0
+        box = LineBox(0, 0, 1200, 40)
+        self.assertEqual(
+            split_wide_boxes(
+                [box], clean_dark=dark, det_w=1200, det_h=40, work_w=1200, work_h=40, max_aspect=16
+            ),
+            [box],
+        )
+
+    def test_split_wide_boxes_keeps_full_height_for_cut_pieces(self) -> None:
+        # A diacritic at the top of column 100 must stay inside the first piece.
+        dark = np.full((40, 1200), 180.0, dtype=np.float32)
+        dark[:, 600:630] = 0.0
+        dark[2:6, 0:600] = 0.0
+        dark[2:6, 100:101] = 180.0
+        boxes = split_wide_boxes(
+            [LineBox(0, 0, 1200, 40)],
+            clean_dark=dark,
+            det_w=1200,
+            det_h=40,
+            work_w=1200,
+            work_h=40,
+            max_aspect=16,
+        )
+        self.assertEqual(len(boxes), 2)
+        for piece in boxes:
+            self.assertEqual((piece.top, piece.bottom), (0, 40))
+
+    def test_split_wide_boxes_maps_work_columns_to_det_columns(self) -> None:
+        # Det map is half the work size; a 15-column det gap at 300..314 is a 30-column work gap.
+        dark = np.full((20, 600), 180.0, dtype=np.float32)
+        dark[:, 300:315] = 0.0
+        boxes = split_wide_boxes(
+            [LineBox(0, 0, 1200, 40)],
+            clean_dark=dark,
+            det_w=600,
+            det_h=20,
+            work_w=1200,
+            work_h=40,
+            max_aspect=16,
+        )
+        self.assertEqual(boxes, [LineBox(0, 0, 600, 40), LineBox(600, 0, 1200, 40)])
+
+    def test_split_wide_boxes_keeps_reading_order_and_disabled_mode(self) -> None:
+        dark = np.full((70, 1200), 180.0, dtype=np.float32)
+        dark[0:40, 600:630] = 0.0
+        first = LineBox(0, 0, 1200, 40)
+        second = LineBox(0, 50, 80, 70)
+        dark[50:70, 0:80] = 180.0
+        kwargs = dict(clean_dark=dark, det_w=1200, det_h=70, work_w=1200, work_h=70)
+        self.assertEqual(
+            split_wide_boxes([first, second], max_aspect=16, **kwargs),
+            [LineBox(0, 0, 600, 40), LineBox(600, 0, 1200, 40), second],
+        )
+        self.assertEqual(split_wide_boxes([first], max_aspect=0, **kwargs), [first])
+
+    def test_recognize_box_splits_wide_line_and_joins_pieces_with_space(self) -> None:
+        runner = OcrBenchmarkRunner.__new__(OcrBenchmarkRunner)
+        runner.max_line_aspect = 16
+        shapes: list[tuple[int, ...]] = []
+
+        def fake_recognize_line(tensor: np.ndarray) -> tuple[str, int, float, float]:
+            shapes.append(tensor.shape)
+            return f"piece{len(shapes)}", 1, 0.0, 0.0
+
+        runner._recognize_line = fake_recognize_line
+        dark = np.full((40, 1200), 180.0, dtype=np.float32)
+        dark[:, 600:630] = 0.0
+        page = {
+            "clean_dark": dark,
+            "det_width": 1200,
+            "det_height": 40,
+            "work_width": 1200,
+            "work_height": 40,
+            "work_rgb": np.zeros((40, 1200, 3), dtype=np.uint8),
+        }
+
+        text, steps, _, _ = runner._recognize_box(page, LineBox(0, 0, 1200, 40))
+        self.assertEqual(len(shapes), 2)
+        self.assertEqual(shapes[0], (1, 3, 32, 480))
+        self.assertEqual(text, "piece1 piece2")
+        self.assertEqual(steps, 2)
+
+        runner.max_line_aspect = 0
+        shapes.clear()
+        text, _, _, _ = runner._recognize_box(page, LineBox(0, 0, 1200, 40))
+        self.assertEqual(len(shapes), 1)
+        self.assertEqual(text, "piece1")
 
 
 if __name__ == "__main__":
