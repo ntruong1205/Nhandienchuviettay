@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../domain/photo_text_recognizer.dart';
 import 'handwriting_image_preprocessor.dart';
+import 'ocr_pipeline_options.dart';
 import 'ocr_timing_metrics.dart';
 import 'vietocr_onnx_engine.dart';
 
@@ -18,6 +19,7 @@ final class VietOcrPhotoTextRecognizer implements PhotoTextRecognizer {
     this.readFileBytes,
     this.useIsolate = true,
     this.onMetrics,
+    this.options = const OcrPipelineOptions(),
   });
 
   final VietOcrOnnxRuntime runtime;
@@ -25,6 +27,7 @@ final class VietOcrPhotoTextRecognizer implements PhotoTextRecognizer {
   final ReadFileBytesFn? readFileBytes;
   final bool useIsolate;
   final OcrMetricsCallback? onMetrics;
+  final OcrPipelineOptions options;
 
   @override
   Future<String> recognize(String imagePath) async {
@@ -117,31 +120,48 @@ final class VietOcrPhotoTextRecognizer implements PhotoTextRecognizer {
           : null;
 
       for (final box in boxes) {
-        final lineInput = HandwritingImagePreprocessor.prepareLineTensor(
-          workRgb: page.workRgb,
-          workWidth: page.workWidth,
-          workHeight: page.workHeight,
-          box: box,
-        );
-        final String rawText;
-        if (detailedRuntime != null) {
-          final details = await detailedRuntime.recognizeLineDetailed(
-            lineInput.tensor,
-            lineInput.width,
+        final pieces = options.maxLineAspect > 0
+            ? HandwritingImagePreprocessor.splitWideBoxes(
+                boxes: [box],
+                cleanDark: page.cleanDark,
+                detWidth: page.detWidth,
+                detHeight: page.detHeight,
+                workWidth: page.workWidth,
+                workHeight: page.workHeight,
+                maxAspect: options.maxLineAspect,
+              )
+            : [box];
+        final pieceTexts = <String>[];
+        for (final piece in pieces) {
+          final lineInput = HandwritingImagePreprocessor.prepareLineTensor(
+            workRgb: page.workRgb,
+            workWidth: page.workWidth,
+            workHeight: page.workHeight,
+            box: piece,
           );
-          rawText = details.text;
-          encodeMs += details.encodeMs;
-          decodeMs += details.decodeMs;
-          totalDecodeSteps += details.decodeSteps;
-        } else {
-          rawText = await runtime.recognizeLine(
-            lineInput.tensor,
-            lineInput.width,
-          );
+          final String rawText;
+          if (detailedRuntime != null) {
+            final details = await detailedRuntime.recognizeLineDetailed(
+              lineInput.tensor,
+              lineInput.width,
+            );
+            rawText = details.text;
+            encodeMs += details.encodeMs;
+            decodeMs += details.decodeMs;
+            totalDecodeSteps += details.decodeSteps;
+          } else {
+            rawText = await runtime.recognizeLine(
+              lineInput.tensor,
+              lineInput.width,
+            );
+          }
+          final text = rawText.trim();
+          if (text.isNotEmpty) {
+            pieceTexts.add(text);
+          }
         }
-        final text = rawText.trim();
-        if (text.isNotEmpty) {
-          lines.add(text);
+        if (pieceTexts.isNotEmpty) {
+          lines.add(pieceTexts.join(' '));
         }
       }
       recWatch.stop();

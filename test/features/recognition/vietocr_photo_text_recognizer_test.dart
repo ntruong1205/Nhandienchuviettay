@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:nhandienchuviettay/features/recognition/data/ocr_pipeline_options.dart';
 import 'package:nhandienchuviettay/features/recognition/data/vietocr_onnx_engine.dart';
 import 'package:nhandienchuviettay/features/recognition/data/vietocr_photo_text_recognizer.dart';
 import 'package:nhandienchuviettay/features/recognition/domain/photo_text_recognizer.dart';
@@ -65,6 +66,46 @@ void main() {
     expect(text, 'hôm nay\ntôi đi học ở trường');
     expect(runtime.recCalls, 2);
     expect(fallback.calls, 0);
+  });
+
+  test('Splits a wide detected line into two recognizer calls joined by one space', () async {
+    Uint8List makeStripedPng() {
+      final canvas = img.Image(width: 960, height: 96);
+      img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
+      // Vertical 2px strokes every 6px, with a 60px blank gap at x = 450..509.
+      for (var x = 20; x < 940; x++) {
+        if (x % 6 >= 2 || (x >= 450 && x < 510)) {
+          continue;
+        }
+        for (var y = 30; y < 60; y++) {
+          canvas.setPixel(x, y, img.ColorRgb8(0, 0, 0));
+        }
+      }
+      return Uint8List.fromList(img.encodePng(canvas));
+    }
+
+    final runtime = _FakeVietOcrRuntime(
+      detHandler: (h, w) {
+        final map = Float32List(h * w);
+        for (var y = 30; y < 60; y++) {
+          for (var x = 20; x < 940; x++) {
+            map[y * w + x] = 0.9;
+          }
+        }
+        return map;
+      },
+      recHandler: (callIndex) => callIndex == 0 ? 'hôm nay' : 'trời mưa',
+    );
+    final recognizer = VietOcrPhotoTextRecognizer(
+      runtime: runtime,
+      readFileBytes: (_) async => makeStripedPng(),
+      useIsolate: false,
+      options: const OcrPipelineOptions(maxLineAspect: 16),
+    );
+
+    final text = await recognizer.recognize('wide.png');
+    expect(runtime.recCalls, 2);
+    expect(text, 'hôm nay trời mưa');
   });
 
   test('Falls back to ML Kit recognizer when ONNX runtime throws', () async {

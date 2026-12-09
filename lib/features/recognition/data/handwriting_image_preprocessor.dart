@@ -516,6 +516,103 @@ abstract final class HandwritingImagePreprocessor {
     return kept.length > maxLines ? kept.sublist(0, maxLines) : kept;
   }
 
+  /// Mirrors `split_wide_boxes` in tools/ocr_benchmark_runner.py.
+  ///
+  /// A box with width > maxAspect * height is cut at a blank column (no ink in
+  /// the box's full height) inside a blank run of at least 0.6 * height columns,
+  /// nearest to the ideal equal division point. Pieces keep the box's top and
+  /// bottom. Boxes that cannot be cut are kept whole. maxAspect <= 0 is off.
+  static List<LineBox> splitWideBoxes({
+    required List<LineBox> boxes,
+    required Float32List cleanDark,
+    required int detWidth,
+    required int detHeight,
+    required int workWidth,
+    required int workHeight,
+    required int maxAspect,
+  }) {
+    if (maxAspect <= 0) {
+      return List<LineBox>.of(boxes);
+    }
+    final out = <LineBox>[];
+    for (final box in boxes) {
+      final r0 = (box.top * detHeight) ~/ workHeight;
+      final r1 = math.min(
+        detHeight,
+        math.max(
+          r0 + 1,
+          (box.bottom * detHeight + workHeight - 1) ~/ workHeight,
+        ),
+      );
+      final colInk = List<bool>.filled(detWidth, false);
+      for (var y = r0; y < r1; y++) {
+        final rowOff = y * detWidth;
+        for (var x = 0; x < detWidth; x++) {
+          if (cleanDark[rowOff + x] > 35.0) {
+            colInk[x] = true;
+          }
+        }
+      }
+      bool blank(int x) =>
+          !colInk[math.min(detWidth - 1, (x * detWidth) ~/ workWidth)];
+      out.addAll(_splitBoxAtGaps(box, blank, maxAspect));
+    }
+    return out;
+  }
+
+  static List<LineBox> _splitBoxAtGaps(
+    LineBox box,
+    bool Function(int x) blank,
+    int maxAspect,
+  ) {
+    final h = box.height;
+    final w = box.width;
+    if (h <= 0 || w <= maxAspect * h) {
+      return [box];
+    }
+    final d = maxAspect * h;
+    final n = (w + d - 1) ~/ d;
+    final ideal = box.left + w ~/ n;
+    final lo = box.left + 1;
+    final hi = box.right - 1;
+    int? bestCut;
+    var bestDist = 0;
+    int? runStart;
+    for (var x = lo; x <= hi + 1; x++) {
+      final isBlank = x <= hi && blank(x);
+      if (isBlank && runStart == null) {
+        runStart = x;
+      } else if (!isBlank && runStart != null) {
+        final runEnd = x - 1;
+        if ((runEnd - runStart + 1) * 5 >= 3 * h) {
+          final cut = math.min(math.max(ideal, runStart), runEnd);
+          final dist = (cut - ideal).abs();
+          if (bestCut == null || dist < bestDist) {
+            bestCut = cut;
+            bestDist = dist;
+          }
+        }
+        runStart = null;
+      }
+    }
+    final cut = bestCut;
+    if (cut == null) {
+      return [box];
+    }
+    return [
+      ..._splitBoxAtGaps(
+        LineBox(left: box.left, top: box.top, right: cut, bottom: box.bottom),
+        blank,
+        maxAspect,
+      ),
+      ..._splitBoxAtGaps(
+        LineBox(left: cut, top: box.top, right: box.right, bottom: box.bottom),
+        blank,
+        maxAspect,
+      ),
+    ];
+  }
+
   static ({Float32List tensor, int width}) prepareLineTensor({
     required Uint8List workRgb,
     required int workWidth,
