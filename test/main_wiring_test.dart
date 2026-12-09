@@ -63,13 +63,22 @@ void main() {
     expect(metricLines.single, contains('err='));
   });
 
-  test('main.dart passes OcrPipelineOptions.fromEnvironment() and logOcrMetrics to the recognizer', () {
-    // Source-level wiring check: if main stops passing these, the
+  test('the production dependencies pass OcrPipelineOptions.fromEnvironment() and logOcrMetrics to the recognizer', () {
+    // Source-level wiring check: if the factory stops passing these, the
     // --dart-define=OCR_MAX_LINE_ASPECT=0 switch and the metrics line silently stop working.
-    final source = File('lib/main.dart').readAsStringSync();
-    expect(source, contains('options: OcrPipelineOptions.fromEnvironment(),'));
+    final source = File('lib/app/handwriting_ocr_dependencies.dart')
+        .readAsStringSync();
+    expect(
+      source,
+      contains('options ?? OcrPipelineOptions.fromEnvironment(),'),
+    );
     expect(source, contains('onMetrics: logOcrMetrics,'));
     expect(source, contains('buildVietOcrRecognizer('));
+  });
+
+  test('main() builds its dependencies through HandwritingOcrDependencies.production()', () {
+    final source = File('lib/main.dart').readAsStringSync();
+    expect(source, contains('HandwritingOcrDependencies.production()'));
   });
 }
 

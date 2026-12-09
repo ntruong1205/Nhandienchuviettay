@@ -30,7 +30,7 @@ class HandwritingApp extends StatelessWidget {
     return MaterialApp(
       title: 'OCR chữ viết tay tiếng Việt',
       theme: AppTheme.light(),
-      home: _OcrPage(
+      home: HandwritingOcrPage(
         photos: photos,
         recognizer: recognizer,
         corrector: corrector,
@@ -39,11 +39,14 @@ class HandwritingApp extends StatelessWidget {
   }
 }
 
-class _OcrPage extends StatefulWidget {
-  const _OcrPage({
+/// The OCR screen without a [MaterialApp], so another app can push it onto its
+/// own [Navigator]. It builds its own [Scaffold].
+class HandwritingOcrPage extends StatefulWidget {
+  const HandwritingOcrPage({
     required this.photos,
     required this.recognizer,
     required this.corrector,
+    super.key,
   });
 
   final PhotoSource photos;
@@ -51,10 +54,10 @@ class _OcrPage extends StatefulWidget {
   final SpellingCorrector corrector;
 
   @override
-  State<_OcrPage> createState() => _OcrPageState();
+  State<HandwritingOcrPage> createState() => _HandwritingOcrPageState();
 }
 
-class _OcrPageState extends State<_OcrPage> {
+class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
   final _text = SpellingTextEditingController();
   final _suggestionBarKey = GlobalKey();
   late final SpellingSessionController _session = SpellingSessionController(
