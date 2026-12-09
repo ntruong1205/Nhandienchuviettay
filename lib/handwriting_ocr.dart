@@ -13,6 +13,8 @@ export 'features/recognition/data/ocr_pipeline_options.dart'
     show OcrPipelineOptions;
 export 'features/recognition/data/ocr_timing_metrics.dart'
     show OcrTimingSnapshot;
+export 'features/recognition/data/serialized_photo_text_recognizer.dart'
+    show SerializedPhotoTextRecognizer;
 export 'features/recognition/data/vietocr_onnx_engine.dart'
     show VietOcrOnnxRuntime;
 export 'features/recognition/data/vietocr_photo_text_recognizer.dart'

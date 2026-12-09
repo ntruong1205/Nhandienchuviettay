@@ -81,8 +81,9 @@ void main() {
       MlKitPhotoTextRecognizer,
       VietOcrOnnxRuntime,
       OcrTimingSnapshot,
+      SerializedPhotoTextRecognizer,
     ];
-    expect(exported, hasLength(11));
+    expect(exported, hasLength(12));
 
     final VietOcrOnnxRuntime runtime = _FakeOnnxRuntime();
     void sink(OcrTimingSnapshot snapshot) {}

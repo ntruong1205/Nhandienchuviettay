@@ -353,6 +353,64 @@ void main() {
       expect(find.text('học xinh → học sinh'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'a capture after leaving live scan waits for the live recognize still running, never overlapping it',
+    (tester) async {
+      final liveResult = Completer<String>();
+      final recognizer = _ProbeRecognizer(
+        (path) => path == 'live.jpg'
+            ? liveResult.future
+            : Future<String>.value('Bạn là học xinh.'),
+      );
+      final cameras = <_FakeLiveCamera>[];
+      await tester.pumpWidget(
+        _page(
+          photos: _CountingPhotoSource('camera.jpg'),
+          recognizer: recognizer,
+          corrector: const VietnameseSpellingCorrector(),
+          liveCameraFactory: () {
+            final camera = _FakeLiveCamera();
+            cameras.add(camera);
+            return camera;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Quét trực tiếp'));
+      await tester.pumpAndSettle();
+      await _pushStill(tester, cameras.single, 100, 4);
+      expect(recognizer.started, ['live.jpg']);
+
+      // Rời màn quét khi nhận dạng trực tiếp vẫn đang chạy.
+      await tester.tap(find.byTooltip('Quay lại'));
+      await _flush(tester);
+      expect(find.byType(LiveScanPage), findsNothing);
+
+      // Chụp ảnh ngay sau đó: phải chờ lần trực tiếp xong, không chạy song song.
+      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await _settle(tester);
+      await _settle(tester);
+      expect(recognizer.started, ['live.jpg']);
+      expect(recognizer.maxActive, 1);
+
+      liveResult.complete('Em là học xinh.');
+      await _flush(tester);
+
+      expect(recognizer.started, ['live.jpg', 'camera.jpg']);
+      expect(recognizer.maxActive, 1);
+      expect(_inputText(tester), 'Bạn là học xinh.');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 String _inputText(WidgetTester tester) {
@@ -505,6 +563,28 @@ final class _QueuedPhotoSource implements PhotoSource {
 
   @override
   Future<String?> recoverPhoto() async => null;
+}
+
+/// Nhận dạng giả đếm số lần chạy đồng thời; [respond] quyết định kết quả từng ảnh.
+final class _ProbeRecognizer implements PhotoTextRecognizer {
+  _ProbeRecognizer(this.respond);
+
+  final Future<String> Function(String path) respond;
+  final List<String> started = [];
+  int maxActive = 0;
+  int _active = 0;
+
+  @override
+  Future<String> recognize(String imagePath) async {
+    started.add(imagePath);
+    _active++;
+    if (_active > maxActive) maxActive = _active;
+    try {
+      return await respond(imagePath);
+    } finally {
+      _active--;
+    }
+  }
 }
 
 final class _QueuedRecognizer implements PhotoTextRecognizer {

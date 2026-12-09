@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../features/live_ocr/domain/live_camera_source.dart';
 import '../features/live_ocr/presentation/live_scan_page.dart';
+import '../features/recognition/data/serialized_photo_text_recognizer.dart';
 import '../features/recognition/domain/photo_text_recognizer.dart';
 import '../features/spelling/application/spelling_session_controller.dart';
 import '../features/spelling/data/hybrid_offline_spelling_corrector.dart';
@@ -79,6 +80,10 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
   late final SpellingSessionController _session = SpellingSessionController(
     corrector: widget.corrector,
   );
+  // Mọi lần nhận dạng (chụp ảnh và quét trực tiếp) đi qua một hàng đợi để không chạy song song.
+  late PhotoTextRecognizer _recognizer = SerializedPhotoTextRecognizer(
+    widget.recognizer,
+  );
   String? _original;
   // Ảnh của kết quả chụp hiện tại; null khi kết quả đến từ quét trực tiếp.
   String? _photoPath;
@@ -94,6 +99,15 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
     _session.addListener(_onSessionChanged);
     _text.addListener(_onSelectionOrTextChanged);
     _readPhoto(widget.photos.recoverPhoto);
+  }
+
+  @override
+  void didUpdateWidget(HandwritingOcrPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.recognizer, widget.recognizer)) {
+      // Nhận dạng mới thì bọc lại; các lần đang chờ trên hàng đợi cũ vẫn chạy đến xong.
+      _recognizer = SerializedPhotoTextRecognizer(widget.recognizer);
+    }
   }
 
   @override
@@ -183,7 +197,7 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
       }
 
       errorMessage = 'Không nhận diện được ảnh. Hãy thử chụp lại.';
-      final text = await widget.recognizer.recognize(path);
+      final text = await _recognizer.recognize(path);
       if (!mounted) {
         return;
       }
@@ -227,7 +241,7 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
   Future<void> _readLive() async {
     final text = await showLiveScanPage(
       context,
-      recognizer: widget.recognizer,
+      recognizer: _recognizer,
       cameraFactory: widget.liveCameraFactory,
       translator: widget.translator,
     );
