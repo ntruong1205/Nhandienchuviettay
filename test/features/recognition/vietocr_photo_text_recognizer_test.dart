@@ -7,6 +7,21 @@ import 'package:nhandienchuviettay/features/recognition/data/vietocr_onnx_engine
 import 'package:nhandienchuviettay/features/recognition/data/vietocr_photo_text_recognizer.dart';
 import 'package:nhandienchuviettay/features/recognition/domain/photo_text_recognizer.dart';
 
+Uint8List makeStripedPng() {
+  final canvas = img.Image(width: 960, height: 96);
+  img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
+  // Vertical 2px strokes every 6px, with a 60px blank gap at x = 450..509.
+  for (var x = 20; x < 940; x++) {
+    if (x % 6 >= 2 || (x >= 450 && x < 510)) {
+      continue;
+    }
+    for (var y = 30; y < 60; y++) {
+      canvas.setPixel(x, y, img.ColorRgb8(0, 0, 0));
+    }
+  }
+  return Uint8List.fromList(img.encodePng(canvas));
+}
+
 void main() {
   Uint8List makeBlankPng(int w, int h) {
     final canvas = img.Image(width: w, height: h);
@@ -68,45 +83,61 @@ void main() {
     expect(fallback.calls, 0);
   });
 
-  test('Splits a wide detected line into two recognizer calls joined by one space', () async {
-    Uint8List makeStripedPng() {
-      final canvas = img.Image(width: 960, height: 96);
-      img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
-      // Vertical 2px strokes every 6px, with a 60px blank gap at x = 450..509.
-      for (var x = 20; x < 940; x++) {
-        if (x % 6 >= 2 || (x >= 450 && x < 510)) {
-          continue;
-        }
-        for (var y = 30; y < 60; y++) {
-          canvas.setPixel(x, y, img.ColorRgb8(0, 0, 0));
-        }
-      }
-      return Uint8List.fromList(img.encodePng(canvas));
-    }
-
-    final runtime = _FakeVietOcrRuntime(
-      detHandler: (h, w) {
-        final map = Float32List(h * w);
-        for (var y = 30; y < 60; y++) {
-          for (var x = 20; x < 940; x++) {
-            map[y * w + x] = 0.9;
+  test(
+    'Splits a wide detected line into two recognizer calls joined by one space',
+    () async {
+      final runtime = _FakeVietOcrRuntime(
+        detHandler: (h, w) {
+          final map = Float32List(h * w);
+          for (var y = 30; y < 60; y++) {
+            for (var x = 20; x < 940; x++) {
+              map[y * w + x] = 0.9;
+            }
           }
-        }
-        return map;
-      },
-      recHandler: (callIndex) => callIndex == 0 ? 'hôm nay' : 'trời mưa',
-    );
-    final recognizer = VietOcrPhotoTextRecognizer(
-      runtime: runtime,
-      readFileBytes: (_) async => makeStripedPng(),
-      useIsolate: false,
-      options: const OcrPipelineOptions(maxLineAspect: 16),
-    );
+          return map;
+        },
+        recHandler: (callIndex) => callIndex == 0 ? 'hôm nay' : 'trời mưa',
+      );
+      final recognizer = VietOcrPhotoTextRecognizer(
+        runtime: runtime,
+        readFileBytes: (_) async => makeStripedPng(),
+        useIsolate: false,
+        options: const OcrPipelineOptions(maxLineAspect: 16),
+      );
 
-    final text = await recognizer.recognize('wide.png');
-    expect(runtime.recCalls, 2);
-    expect(text, 'hôm nay trời mưa');
-  });
+      final text = await recognizer.recognize('wide.png');
+      expect(runtime.recCalls, 2);
+      expect(text, 'hôm nay trời mưa');
+    },
+  );
+
+  test(
+    'Explicit maxLineAspect 0 disables splitting of the same wide line',
+    () async {
+      final runtime = _FakeVietOcrRuntime(
+        detHandler: (h, w) {
+          final map = Float32List(h * w);
+          for (var y = 30; y < 60; y++) {
+            for (var x = 20; x < 940; x++) {
+              map[y * w + x] = 0.9;
+            }
+          }
+          return map;
+        },
+        recHandler: (callIndex) => 'hôm nay trời mưa',
+      );
+      final recognizer = VietOcrPhotoTextRecognizer(
+        runtime: runtime,
+        readFileBytes: (_) async => makeStripedPng(),
+        useIsolate: false,
+        options: const OcrPipelineOptions(maxLineAspect: 0),
+      );
+
+      final text = await recognizer.recognize('wide.png');
+      expect(runtime.recCalls, 1);
+      expect(text, 'hôm nay trời mưa');
+    },
+  );
 
   test('Falls back to ML Kit recognizer when ONNX runtime throws', () async {
     final fallback = _StubFallbackRecognizer('văn bản fallback');

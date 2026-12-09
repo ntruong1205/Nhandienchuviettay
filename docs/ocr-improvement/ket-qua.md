@@ -232,6 +232,19 @@ Theo từng mẫu với a16 (dự đoán / nhãn, ký tự; CER %):
 
 Kết luận có giới hạn: cắt dòng tại khoảng trống làm tăng độ dài dự đoán (tỷ lệ 0.54 lên 0.79) và giảm CER long_line từ 47.54% xuống 24.11%. Mục tiêu tỷ lệ tiến về 1.0 chưa đạt. Bốn mẫu long_line chưa được cắt vẫn còn ngắn, và chưa rõ nguyên nhân.
 
+### Mặc định và cấu hình
+
+- Ứng dụng Dart: `OcrPipelineOptions.maxLineAspect` mặc định là 16 (cổng đã chấp nhận). Tắt bằng `--dart-define=OCR_MAX_LINE_ASPECT=0`.
+- Trình đo Python: mặc định `--max-line-aspect` vẫn là 0 để tái lập baseline. Để đo đúng cấu hình ứng dụng, truyền `--max-line-aspect 16`.
+
+### Giới hạn
+
+- Sau khi cắt ở 16, CER `long_line` vẫn là 24.11%. Giả thuyết dừng sớm chỉ được giải thích một phần: cắt tại khoảng trống làm dự đoán dài hơn (tỷ lệ 0.54 lên 0.79), nhưng vẫn còn lỗi lớn.
+- `long_line_000` đến `003` không bị cắt ở 16 (dự đoán giữ nguyên 50-55 ký tự). Chưa điều tra nguyên nhân.
+- `a12` làm hỏng `tilt_2` (0.18% lên 35.31%). Chưa điều tra nguyên nhân.
+- Lệch parity Dart/Python (chưa sửa trong Task này, nằm ngoài phạm vi): `cleanDark` của Dart trên `long_line.png` khác Python ở 306 ô (lệch tối đa 169). Nguyên nhân đã xác định ở mức bộ lọc lấy mẫu lại: bước thu nhỏ ảnh gốc 3681x122 về work 1280x42 đã khác (8281 pixel, lệch tối đa 37 so với PIL `BILINEAR`); PIL `BICUBIC` là gần nhất nhưng vẫn khác 2409 pixel, nên chưa tái tạo đúng bộ lọc của Dart. Sửa cần thay đổi tiền xử lý dùng chung cho mọi ảnh, nên để riêng.
+- Hệ quả trên `long_line.png`: đường cắt thứ nhất khớp Python (387). Đường cắt thứ hai là 778 (Dart) so với 775 (Python), lệch 3 px. Cả hai nằm trong cùng khoảng trống mực (cột work 707-1047), nên ảnh hưởng bị giới hạn bởi quy tắc khoảng trống. Test parity kiểm tra hai bất biến này, không kiểm tra khớp từng pixel.
+
 ## Beam search
 
 Chưa chạy (đây là mốc của Task 6, sẽ ghi sau khi có thay đổi).

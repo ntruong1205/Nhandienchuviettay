@@ -406,51 +406,41 @@ void main() {
       },
     );
 
-    test(
-      'matches the Python split of long_line.png within 2 px (split stage)',
-      () {
-        // Python (tools/ocr_benchmark_runner.py): preprocess_page(long_line.png) gives
-        // work 1280x42 and det 960x32. extract_line_boxes gives one box
-        // (0, 3, 1163, 30). split_wide_boxes(max_aspect=16) gives
-        // (0,3,387,30), (387,3,775,30), (775,3,1163,30).
-        final bytes = File('test/fixtures/ocr/long_line.png').readAsBytesSync();
-        final page = HandwritingImagePreprocessor.preprocess(bytes)!;
+    test('long_line.png: second cut lies in the Python ink-free gap and within 4 px of it', () {
+      // Python (tools/ocr_benchmark_runner.py, this fixture): preprocess_page gives work 1280x42
+      // and det 960x32. extract_line_boxes gives one box (0, 3, 1163, 30). split_wide_boxes
+      // (max_aspect=16) cuts at x=387 and x=775. The blank run containing 775 is work columns
+      // 707..1047 inclusive, from clean_dark rows 2..22 with det column = x * 960 // 1280.
+      const pythonGapStart = 707;
+      const pythonGapEnd = 1047;
+      const pythonCut = 775;
+      final bytes = File('test/fixtures/ocr/long_line.png').readAsBytesSync();
+      final page = HandwritingImagePreprocessor.preprocess(bytes)!;
+      expect(
+        (page.workWidth, page.workHeight, page.detWidth, page.detHeight),
+        (1280, 42, 960, 32),
+      );
+      final post = split(
+        [const LineBox(left: 0, top: 3, right: 1163, bottom: 30)],
+        page.cleanDark,
+        detW: page.detWidth,
+        detH: page.detHeight,
+        workW: page.workWidth,
+        workH: page.workHeight,
+      );
+      expect(post.length, 3);
+      expect(post[0].right, 387);
+      final dartCut = post[1].right;
+      expect(dartCut, inInclusiveRange(pythonGapStart, pythonGapEnd));
+      expect((dartCut - pythonCut).abs(), lessThanOrEqualTo(4));
+      // The Dart cut column must be ink-free in Dart's own clean_dark map.
+      final detCol = dartCut * page.detWidth ~/ page.workWidth;
+      for (var y = 2; y <= 22; y++) {
         expect(
-          (page.workWidth, page.workHeight, page.detWidth, page.detHeight),
-          (1280, 42, 960, 32),
+          page.cleanDark[y * page.detWidth + detCol],
+          lessThanOrEqualTo(35.0),
         );
-        final pre = [const LineBox(left: 0, top: 3, right: 1163, bottom: 30)];
-        final post = split(
-          pre,
-          page.cleanDark,
-          detW: page.detWidth,
-          detH: page.detHeight,
-          workW: page.workWidth,
-          workH: page.workHeight,
-        );
-        const expected = [
-          (0, 3, 387, 30),
-          (387, 3, 775, 30),
-          (775, 3, 1163, 30),
-        ];
-        expect(post.length, expected.length);
-        for (var i = 0; i < expected.length; i++) {
-          final (l, t, r, b) = expected[i];
-          expect(post[i].left, closeTo(l, 2));
-          expect(post[i].top, closeTo(t, 2));
-          expect(post[i].right, closeTo(r, 2));
-          expect(post[i].bottom, closeTo(b, 2));
-        }
-      },
-      skip: _longLineParityGap,
-    );
+      }
+    });
   });
 }
-
-// Parity gap, not a split bug: given Python's cleanDark the Dart split returns
-// Python's three boxes exactly. Dart's preprocess cleanDark differs from Python's
-// on long_line.png (306 cells, max |diff| 169; det resize uses antialiased
-// bicubic in Dart vs PIL BILINEAR in Python), which moves the second cut from
-// 775 (Python) to 778 (Dart), a 3 px difference above the 2 px limit.
-const _longLineParityGap =
-    'Dart cleanDark vs Python on long_line.png: second cut 778 vs 775 (3 px); pre-existing det resize mismatch';
