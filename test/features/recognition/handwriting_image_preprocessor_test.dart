@@ -324,9 +324,10 @@ void main() {
     );
 
     test('cut pieces keep the top and bottom of the original box', () {
-      // Letters at rows 10..30 everywhere except the gap and column 100; a diacritic
-      // at rows 2..5 of column 100 is the only ink in that column, so column 100 is
-      // not blank and the cut must not land there. Pieces keep rows 0..40.
+      // Guards the vertical extent only: pieces keep rows 0..40 when the diacritic
+      // at rows 2..5 of column 100 sits in the first piece. Column 100 cannot be a
+      // cut by itself (a one-column blank run is below 0.6 * height), so this setup
+      // does not test the diacritic against a cut.
       final dark = Float32List(40 * 1200);
       for (var y = 10; y < 30; y++) {
         for (var x = 0; x < 1200; x++) {
@@ -350,6 +351,16 @@ void main() {
         expect(piece.top, 0);
         expect(piece.bottom, 40);
       }
+    });
+
+    test('rejects a cut that would leave a tiny right piece and keeps the box whole', () {
+      // Only blank run is columns 1130..1159 (30 >= 0.6 * 40). A cut there leaves a
+      // 70-column right piece, below 2 * height = 80.
+      final dark = inkExceptColumns(1200, 40, [(1130, 1160)]);
+      const box = LineBox(left: 0, top: 0, right: 1200, bottom: 40);
+      expect(split([box], dark, detW: 1200, detH: 40, workW: 1200, workH: 40), [
+        box,
+      ]);
     });
 
     test('rejects a cut that would leave a tiny piece and keeps the box whole', () {

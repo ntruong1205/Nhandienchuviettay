@@ -152,9 +152,10 @@ class TestOcrBenchmarkRunner(unittest.TestCase):
         )
 
     def test_split_wide_boxes_keeps_full_height_for_cut_pieces(self) -> None:
-        # Letters at rows 10..30 everywhere except the gap and column 100; a diacritic
-        # at rows 2..5 of column 100 is the only ink in that column, so column 100 is
-        # not blank and the cut must not land there. Pieces keep rows 0..40.
+        # Guards the vertical extent only: pieces keep rows 0..40 when the diacritic
+        # at rows 2..5 of column 100 sits in the first piece. Column 100 cannot be a
+        # cut by itself (a one-column blank run is below 0.6 * height), so this setup
+        # does not test the diacritic against a cut.
         dark = np.zeros((40, 1200), dtype=np.float32)
         dark[10:30, :] = 180.0
         dark[10:30, 600:630] = 0.0
@@ -173,6 +174,19 @@ class TestOcrBenchmarkRunner(unittest.TestCase):
         self.assertTrue(boxes[0].left <= 100 < boxes[0].right)
         for piece in boxes:
             self.assertEqual((piece.top, piece.bottom), (0, 40))
+
+    def test_split_wide_boxes_rejects_cut_that_leaves_tiny_right_piece(self) -> None:
+        # Only blank run is columns 1130..1159 (30 >= 0.6 * 40). A cut there leaves a
+        # 70-column right piece, below 2 * height = 80, so the box stays whole.
+        dark = np.full((40, 1200), 180.0, dtype=np.float32)
+        dark[:, 1130:1160] = 0.0
+        box = LineBox(0, 0, 1200, 40)
+        self.assertEqual(
+            split_wide_boxes(
+                [box], clean_dark=dark, det_w=1200, det_h=40, work_w=1200, work_h=40, max_aspect=16
+            ),
+            [box],
+        )
 
     def test_split_wide_boxes_rejects_cut_that_leaves_tiny_piece(self) -> None:
         # Only blank run is at columns 20..49 (30 >= 0.6 * 40). A cut there leaves a
