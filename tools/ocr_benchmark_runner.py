@@ -172,9 +172,112 @@ def _dart_round(x: float) -> int:
     return int(math.floor(x + 0.5)) if x >= 0.0 else -int(math.floor(-x + 0.5))
 
 
-def preprocess_page(image: Image.Image) -> dict:
-    """Mirror HandwritingImagePreprocessor.preprocess for a PIL Image."""
+_SKEW_MAX_SIDE = 400
+_SKEW_BG_RADIUS = 12
+_SKEW_MIN_ROTATE_DEG = 0.75
+_SKEW_MIN_GAIN = 0.05
+
+
+def _block_factor(height: int, width: int) -> int:
+    return max(1, -(-max(height, width) // _SKEW_MAX_SIDE))
+
+
+def _block_mean(arr: np.ndarray, factor: int) -> np.ndarray:
+    """Mean over factor x factor blocks; partial edge blocks are zero-padded."""
+    if factor == 1:
+        return arr
+    h, w = arr.shape
+    ph = -(-h // factor) * factor
+    pw = -(-w // factor) * factor
+    padded = np.zeros((ph, pw), dtype=np.float64)
+    padded[:h, :w] = arr
+    return padded.reshape(ph // factor, factor, pw // factor, factor).mean(axis=(1, 3))
+
+
+def estimate_skew_degrees(dark: np.ndarray, max_deg: float = 8.0, step: float = 0.5) -> float:
+    """Angle (degrees) to rotate the page COUNTER-CLOCKWISE, as displayed, to make text horizontal.
+
+    Projection-profile search: for each candidate angle the ink is projected onto the
+    rotated vertical axis and the variance of the row histogram is measured. Returns 0.0
+    when the best angle does not beat angle 0 by at least 5 percent of variance.
+    """
+    arr = np.asarray(dark, dtype=np.float64)
+    if arr.ndim != 2:
+        raise ValueError("dark must be a 2-D array")
+    arr = _block_mean(arr, _block_factor(*arr.shape))
+    th, tw = arr.shape
+
+    ys, xs = np.nonzero(arr > 0.0)
+    if ys.size == 0:
+        return 0.0
+    ws = arr[ys, xs]
+    total = float(ws.sum())
+    dx = xs - (tw - 1) / 2.0
+    dy = ys - (th - 1) / 2.0
+
+    half = int(math.ceil(math.hypot(th, tw) / 2.0)) + 1
+    n_bins = 2 * half + 1
+
+    def variance(deg: float) -> float:
+        rad = math.radians(deg)
+        yp = -dx * math.sin(rad) + dy * math.cos(rad)
+        bins = np.floor(yp + 0.5).astype(np.int64) + half
+        hist = np.bincount(bins, weights=ws, minlength=n_bins)
+        return float(np.dot(hist, hist)) / n_bins - (total / n_bins) ** 2
+
+    base = variance(0.0)
+    if base <= 0.0:
+        return 0.0
+    n_steps = int(round(max_deg / step))
+    best_deg = 0.0
+    best_var = base
+    for i in range(-n_steps, n_steps + 1):
+        deg = i * step
+        v = variance(deg)
+        if v > best_var:
+            best_var = v
+            best_deg = deg
+    if best_deg == 0.0 or best_var - base < _SKEW_MIN_GAIN * base:
+        return 0.0
+    return float(best_deg)
+
+
+def rotate_rgb(image: Image.Image, degrees: float) -> Image.Image:
+    """Rotate counter-clockwise by degrees with bicubic resampling; exposed corners are white."""
+    return image.rotate(
+        degrees,
+        resample=Image.Resampling.BICUBIC,
+        expand=True,
+        fillcolor=(255, 255, 255),
+    )
+
+
+def _skew_dark_from_rgb(rgb: np.ndarray) -> np.ndarray:
+    """Background-subtracted darkness of a page, reduced to a <= 400 px block-mean thumbnail."""
+    gray = (
+        0.299 * rgb[:, :, 0].astype(np.float64)
+        + 0.587 * rgb[:, :, 1].astype(np.float64)
+        + 0.114 * rgb[:, :, 2].astype(np.float64)
+    )
+    thumb = _block_mean(gray, _block_factor(*gray.shape))
+    k = 2 * _SKEW_BG_RADIUS + 1
+    bg = _box_sum_1d(_box_sum_1d(thumb, _SKEW_BG_RADIUS, 1), _SKEW_BG_RADIUS, 0) / (k * k)
+    return np.clip(bg - thumb, 0.0, None)
+
+
+def preprocess_page(image: Image.Image, *, deskew: bool = False) -> dict:
+    """Mirror HandwritingImagePreprocessor.preprocess for a PIL Image.
+
+    With deskew=True the oriented page is rotated by the estimated skew before the
+    work-size downscale, when |skew| >= 0.75. "skew_degrees" is the angle applied (0.0 if none).
+    """
     oriented = ImageOps.exif_transpose(image).convert("RGB")
+    skew_applied = 0.0
+    if deskew:
+        skew = estimate_skew_degrees(_skew_dark_from_rgb(np.asarray(oriented)))
+        if abs(skew) >= _SKEW_MIN_ROTATE_DEG:
+            oriented = rotate_rgb(oriented, skew)
+            skew_applied = skew
     largest = max(oriented.width, oriented.height)
     if largest > _MAX_WORK_SIDE:
         scale = _MAX_WORK_SIDE / largest
@@ -217,6 +320,7 @@ def preprocess_page(image: Image.Image) -> dict:
         "work_rgb": work_rgb,
         "work_width": work_w,
         "work_height": work_h,
+        "skew_degrees": skew_applied,
     }
 
 
@@ -591,10 +695,12 @@ class OcrBenchmarkRunner:
         spell_threshold: float = 0.55,
         spell_passes: int = 2,
         max_line_aspect: int = 0,
+        deskew: bool = False,
     ) -> None:
         self.paths = paths or OcrModelPaths()
         self.max_decode_steps = max_decode_steps
         self.max_line_aspect = max_line_aspect
+        self.deskew = deskew
         self.spell_threshold = spell_threshold
         self.spell_passes = spell_passes
         self.session_init_ms: dict[str, float] = {}
@@ -850,7 +956,7 @@ class OcrBenchmarkRunner:
 
         t0 = time.perf_counter()
         with Image.open(image_path) as im:
-            page = preprocess_page(im)
+            page = preprocess_page(im, deskew=self.deskew)
         preprocess_ms = (time.perf_counter() - t0) * 1000.0
 
         det_name = self.det_session.get_inputs()[0].name

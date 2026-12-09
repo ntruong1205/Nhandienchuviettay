@@ -1,3 +1,4 @@
+import hashlib
 import os
 import tempfile
 import unittest
@@ -10,8 +11,10 @@ from ocr_benchmark_runner import (
     OcrBenchmarkRunner,
     OcrModelPaths,
     decode_token_ids,
+    estimate_skew_degrees,
     extract_line_boxes,
     preprocess_page,
+    rotate_rgb,
     split_wide_boxes,
 )
 
@@ -261,6 +264,111 @@ class TestOcrBenchmarkRunner(unittest.TestCase):
         text, _, _, _ = runner._recognize_box(page, LineBox(0, 0, 1200, 40))
         self.assertEqual(len(shapes), 1)
         self.assertEqual(text, "piece1")
+
+
+def _text_like_page(seed: int = 3) -> Image.Image:
+    rng = np.random.default_rng(seed)
+    im = Image.new("RGB", (640, 480), (255, 255, 255))
+    draw = ImageDraw.Draw(im)
+    for row in range(60, 430, 40):
+        x = 40
+        while x < 580:
+            w = int(rng.integers(20, 80))
+            draw.rectangle([x, row, x + w, row + 14], fill=(20, 20, 20))
+            x += w + int(rng.integers(8, 20))
+    return im
+
+
+def _dark_of(im: Image.Image) -> np.ndarray:
+    return 255.0 - np.asarray(im.convert("L"), dtype=np.float32)
+
+
+def _straight_grid_page() -> Image.Image:
+    im = _text_like_page()
+    draw = ImageDraw.Draw(im)
+    for x in range(0, 640, 40):
+        draw.line([(x, 0), (x, 479)], fill=(150, 150, 150), width=1)
+    for y in range(0, 480, 40):
+        draw.line([(0, y), (639, y)], fill=(150, 150, 150), width=1)
+    return im
+
+
+def _seeded_noise_image(seed: int = 5) -> Image.Image:
+    rng = np.random.default_rng(seed)
+    return Image.fromarray(rng.integers(0, 256, (480, 640, 3), dtype=np.uint8), "RGB")
+
+
+class TestPageDeskew(unittest.TestCase):
+    def test_estimate_skew_recovers_synthetic_tilt(self) -> None:
+        # Sign convention: rotate_rgb(page, -3) is a clockwise 3 degree tilt
+        # (same as tilt_degrees -3 in the manifests), so the estimate must be +3.
+        page = _text_like_page()
+        self.assertLess(abs(estimate_skew_degrees(_dark_of(page))), 0.75)
+        tilted = rotate_rgb(page, -3.0)
+        self.assertAlmostEqual(estimate_skew_degrees(_dark_of(tilted)), 3.0, delta=0.5)
+
+    def test_blank_page_has_zero_skew(self) -> None:
+        self.assertEqual(estimate_skew_degrees(np.zeros((480, 640), dtype=np.float32)), 0.0)
+        white = Image.new("RGB", (640, 480), (255, 255, 255))
+        self.assertEqual(estimate_skew_degrees(_dark_of(white)), 0.0)
+
+    def test_seeded_noise_page_has_zero_skew(self) -> None:
+        rng = np.random.default_rng(5)
+        noise = rng.uniform(0.0, 255.0, (480, 640)).astype(np.float32)
+        self.assertEqual(estimate_skew_degrees(noise), 0.0)
+        self.assertEqual(estimate_skew_degrees(_dark_of(_seeded_noise_image())), 0.0)
+
+    def test_straight_grid_page_is_not_rotated(self) -> None:
+        angle = estimate_skew_degrees(_dark_of(_straight_grid_page()))
+        self.assertLess(abs(angle), 0.75)
+
+    def test_rotate_fills_corners_white(self) -> None:
+        black = Image.new("RGB", (200, 100), (0, 0, 0))
+        rotated = rotate_rgb(black, 5.0)
+        self.assertEqual(rotated.getpixel((0, 0)), (255, 255, 255))
+        self.assertEqual(rotated.getpixel((rotated.width - 1, rotated.height - 1)), (255, 255, 255))
+
+    def test_deskew_off_keeps_tensors_byte_identical_to_pre_deskew_output(self) -> None:
+        # Regression guard: sha256 of det_input recorded from the pre-deskew code
+        # (seeded 900x600 page built as below) must not change when deskew is off.
+        rng = np.random.default_rng(11)
+        im = Image.new("RGB", (900, 600), (255, 255, 255))
+        draw = ImageDraw.Draw(im)
+        for row in range(40, 560, 40):
+            x = 30
+            while x < 820:
+                w = int(rng.integers(20, 90))
+                draw.rectangle([x, row, x + w, row + 14], fill=(20, 20, 20))
+                x += w + int(rng.integers(8, 22))
+        expected = "783de88f4c21d0a6a1db4284a72f3e48d0f07eddf6ba0683ec1c886a9cd21d34"
+        for page in (preprocess_page(im), preprocess_page(im, deskew=False)):
+            self.assertEqual(hashlib.sha256(page["det_input"].tobytes()).hexdigest(), expected)
+            self.assertEqual(page["skew_degrees"], 0.0)
+
+    def test_preprocess_deskew_estimates_tilt_and_rotates_page(self) -> None:
+        tilted = rotate_rgb(_text_like_page(), -3.0)
+        off = preprocess_page(tilted)
+        on = preprocess_page(tilted, deskew=True)
+        self.assertEqual(off["skew_degrees"], 0.0)
+        self.assertAlmostEqual(on["skew_degrees"], 3.0, delta=0.5)
+        self.assertFalse(np.array_equal(off["work_rgb"], on["work_rgb"]))
+
+    def test_preprocess_deskew_leaves_straight_page_unrotated(self) -> None:
+        page = _text_like_page()
+        off = preprocess_page(page)
+        on = preprocess_page(page, deskew=True)
+        self.assertLess(abs(on["skew_degrees"]), 0.75)
+        self.assertTrue(np.array_equal(off["work_rgb"], on["work_rgb"]))
+
+    def test_runner_with_deskew_returns_empty_text_for_blank_and_noise_pages(self) -> None:
+        runner = OcrBenchmarkRunner(deskew=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            blank_path = os.path.join(tmp, "blank.png")
+            noise_path = os.path.join(tmp, "noise.png")
+            Image.new("RGB", (640, 256), (255, 255, 255)).save(blank_path)
+            _seeded_noise_image().save(noise_path)
+            self.assertEqual(runner.run_image(blank_path).raw_text, "")
+            self.assertEqual(runner.run_image(noise_path).raw_text, "")
 
 
 if __name__ == "__main__":

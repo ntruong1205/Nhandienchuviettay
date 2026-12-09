@@ -512,6 +512,11 @@ def main() -> None:
         help="Cắt dòng có width/height > giá trị này tại khoảng trống mực; 0 = tắt.",
     )
     parser.add_argument(
+        "--deskew",
+        action="store_true",
+        help="Ước lượng góc nghiêng trang và xoay thẳng trước khi nhận dạng (chỉ khi |góc| >= 0.75).",
+    )
+    parser.add_argument(
         "--tag",
         default="",
         help="Nhãn ghi vào tên file báo cáo, ví dụ baseline -> results_baseline.json, report_baseline.md.",
@@ -531,6 +536,7 @@ def main() -> None:
         enable_spelling=args.with_spelling,
         intra_op_threads=args.threads,
         max_line_aspect=args.max_line_aspect,
+        deskew=args.deskew,
     )
     warmup_ms = runner.warmup(runs=args.warmup)
 

@@ -191,7 +191,49 @@ Các sửa đổi so với bản trước: (1) số "43 font" và "71 font chữ
 
 ## Chống nghiêng
 
-Chưa chạy (đây là mốc của Task 4, sẽ ghi sau khi có thay đổi).
+**Kết quả: cổng KHÔNG đạt.** Không port sang Dart, không bật mặc định. `OcrPipelineOptions.deskew` vẫn `false`. Trong Python, `--deskew` là cờ đo tùy chọn, mặc định tắt.
+
+Thuật toán (`tools/ocr_benchmark_runner.py`, `estimate_skew_degrees`): thu nhỏ khối trung bình về cạnh dài tối đa 400 px; trừ nền bằng trung bình cửa sổ bán kính 12; với mỗi góc trong [-8°, 8°], bước 0.5°, chiếu mực lên trục dọc sau khi xoay và tính phương sai của histogram; chọn góc có phương sai lớn nhất, trả 0.0 khi phương sai không hơn góc 0 ít nhất 5%.
+
+Quy ước dấu: giá trị trả về là góc xoay NGƯỢC chiều kim đồng hồ, theo ảnh hiển thị, để chữ nằm ngang. Manifest ghi `tilt_degrees` là dấu ngược lại (ví dụ `tilt_3.png` ghi -3, ước lượng +3). `rotate_rgb` dùng bicubic, `expand=True`, tô trắng 255. Chỉ xoay khi |góc| >= 0.75. Trong pipeline, xoay ảnh đã đúng hướng trước khi thu nhỏ.
+
+Kiểm thử: RED là `ImportError` vì `estimate_skew_degrees` chưa tồn tại. GREEN: `tools/test_ocr_benchmark_runner.py` 25/25 đạt, gồm: tilt tổng hợp 3° ước lượng 3.0 ± 0.5; trang trắng và nhiễu (seed 5) cho 0.0 và OCR trả chuỗi rỗng; lưới thẳng không bị xoay; góc sau xoay là (255,255,255); `deskew=False` giữ `det_input` khớp sha256 ghi từ mã trước khi có thay đổi.
+
+Cổng đo (cùng manifest `out/gate/manifest-gate.json`, 152 mục, cùng trọng số, cùng `--max-line-aspect 16`, có guard):
+
+```
+python tools/benchmark_ocr.py --manifest out/gate/manifest-gate.json --out-dir out/gate/deskew16 --tag gate-deskew16 --warmup 1 --runs 1 --max-line-aspect 16 --deskew
+```
+
+Đối chiếu: `out/gate-guard/a16/results_guard-a16.json` (không deskew). Log: `out/gate/run-deskew16.log`. Đầu ra thô không commit.
+
+| Điều kiện | n | CER gốc | CER deskew | Δ CER (điểm) | WER gốc | WER deskew | Δ WER (điểm) | Khớp đúng gốc | Khớp đúng deskew |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| clear | 24 | 1.64 | 1.64 | +0.00 | 3.08 | 3.08 | +0.00 | 19 | 19 |
+| **tilt_2** | 24 | 0.18 | 1.28 | **+1.10** | 0.77 | 2.31 | +1.54 | 22 | 19 |
+| **tilt_5** | 24 | 3.38 | 1.19 | **-2.19** | 13.85 | 2.31 | -11.54 | 5 | 19 |
+| dim | 24 | 1.64 | 1.64 | +0.00 | 2.69 | 2.69 | +0.00 | 19 | 19 |
+| grid | 24 | 1.28 | 1.28 | +0.00 | 2.31 | 2.31 | +0.00 | 20 | 20 |
+| blur | 24 | 3.19 | 3.19 | +0.00 | 5.00 | 5.00 | +0.00 | 17 | 17 |
+| long_line | 8 | 24.11 | 24.11 | +0.00 | 29.41 | 29.41 | +0.00 | 0 | 0 |
+| Tất cả | 152 | 4.50 | 4.34 | -0.16 | 7.48 | 6.01 | -1.47 | 102 | 113 |
+
+Tiêu chí: tilt_5 giảm CER và WER (đạt); tilt_2 CER tăng không quá 0.5 điểm (**không đạt**: +1.10); không điều kiện nào khác tăng quá 0.5 điểm (đạt, các điều kiện khác đổi 0.00).
+
+Tilt_2 cụ thể: tổng ký tự lỗi từ 2 lên 14 trên 1096 ký tự tham chiếu. Tăng ở 4 ảnh (`tilt_2_006` +5, `tilt_2_008` +5, `tilt_2_023` +2, `tilt_2_007` +1), giảm ở 1 ảnh (`tilt_2_022` -1). Cả 4 ảnh tăng đều có góc ước lượng đúng dấu và đúng độ lớn. Giả thuyết chưa kiểm chứng: đây là lần nội suy thứ hai (ảnh đã bị xoay khi sinh manifest), làm mờ nét chữ trên ảnh vốn đã đọc gần đúng (0.18%). Lợi ích ở tilt_5 lớn hơn chi phí đó, nhưng không đủ để đáp ứng ràng buộc của tilt_2.
+
+Ước lượng góc (ước lượng so với `-tilt_degrees`):
+- tilt_2 (24 ảnh): sai số tuyệt đối trung bình 0.42°, lớn nhất 2.00°; đúng dấu 19, sai dấu 0, ước lượng 0 (không xoay) 5.
+- tilt_5 (24 ảnh): sai số tuyệt đối trung bình 0.42°, lớn nhất 5.00°; đúng dấu 22, sai dấu 0, ước lượng 0 (không xoay) 2.
+- clear, dim, grid, blur (96 ảnh) và long_line (8 ảnh): xoay 0 ảnh, mọi ước lượng bằng 0.0.
+
+Thời gian thêm (đo riêng trên 152 ảnh, một lần chạy, máy có nhiễu): ước lượng khoảng 8-13 ms mỗi ảnh; ảnh clear (không xoay) tăng khoảng 12 ms, ảnh tilt_2 khoảng 50 ms, ảnh tilt_5 khoảng 105 ms (gồm cả xoay). Tổng `total_ms` của hai lần chạy không so sánh được: ảnh `clear` không xoay cũng tăng từ 1105 lên 1765 ms, nên chênh lệch đó là nhiễu của máy.
+
+Kết luận có giới hạn:
+- Typeset để lại ít chỗ cải thiện: tilt_2 đã 0.18% và clear đã 1.64%. Số liệu này là proxy in sẵn, không phải chữ viết tay.
+- n = 24 mỗi điều kiện rất nhiễu. Tilt_2 tăng 12 ký tự lỗi trên 1096 là đủ để đổi tỷ lệ gần 1.1 điểm. Tilt_5 giảm cũng dựa trên cùng cỡ mẫu.
+- Không có bằng chứng nào về chữ viết tay thật. Không được kết luận chống nghiêng cải thiện chữ viết tay.
+- Ngưỡng xoay cao hơn (ví dụ >= 3°) có thể tránh được regression tilt_2 nhưng chưa thử. Thử nghiệm này nằm ngoài cổng đã định và cần một cổng mới trước khi port.
 
 ## Cắt dòng dài
 
