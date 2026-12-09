@@ -54,3 +54,6 @@ assets/models/ocr/*.onnx
 
 # Synthetic Vietnamese OCR coverage set (regenerate with tools/make_vi_coverage_set.py)
 datasets/ocr_eval/synthetic_vi/
+
+# Đầu ra benchmark OCR cục bộ (không commit)
+/out/

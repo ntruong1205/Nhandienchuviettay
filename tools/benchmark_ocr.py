@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import statistics
 import sys
 
@@ -12,14 +13,20 @@ from PIL import Image, ImageDraw, ImageFont
 
 from ocr_benchmark_runner import OcrBenchmarkRunner
 from ocr_metrics import (
+    VIETNAMESE_LETTERS,
     compute_cer,
     compute_wer,
     normalize_vi_text,
     summarize_records,
+    vietnamese_char_report,
 )
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(TOOLS_DIR)
+_VI_LETTER_SET = frozenset(VIETNAMESE_LETTERS)
+_TAG_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
+_WEAKEST_LETTERS = 20
+_TOP_CONFUSIONS_SHOWN = 10
 
 
 def _configure_stdio() -> None:
@@ -267,15 +274,114 @@ def evaluate_manifest(
     return summary, records
 
 
+def results_file_names(tag: str = "") -> tuple[str, str]:
+    """Return (results JSON, report Markdown) file names, suffixed with ``_<tag>`` when given."""
+    suffix = f"_{tag}" if tag else ""
+    return f"results{suffix}.json", f"report{suffix}.md"
+
+
+def build_char_report(records: list[dict]) -> dict:
+    """Per-character report over OK records: overall (top-level keys) and ``by_condition``.
+
+    Uses ground_truth / prediction (raw OCR, no spelling) from each OK record.
+    """
+    ok = [r for r in records if r.get("status") == "ok"]
+
+    def _pairs(rows: list[dict]) -> list[tuple[str, str]]:
+        return [(str(r.get("ground_truth", "")), str(r.get("prediction", ""))) for r in rows]
+
+    report = vietnamese_char_report(_pairs(ok), top_confusions=10_000)
+    by_condition: dict[str, dict] = {}
+    groups: dict[str, list[dict]] = {}
+    for rec in ok:
+        groups.setdefault(str(rec.get("condition") or "unspecified"), []).append(rec)
+    for cond, rows in sorted(groups.items()):
+        by_condition[cond] = vietnamese_char_report(_pairs(rows), top_confusions=20)
+    report["by_condition"] = by_condition
+    return report
+
+
+def build_results_payload(
+    summary: dict,
+    records: list[dict],
+    *,
+    char_report: dict,
+    init_ms: dict[str, float],
+    warmup_ms: float,
+    tag: str = "",
+) -> dict:
+    return {
+        "tag": tag,
+        "session_init_ms": init_ms,
+        "warmup_ms": warmup_ms,
+        "summary": summary,
+        "char_report": char_report,
+        "records": records,
+    }
+
+
+def _render_char_section(char_report: dict) -> list[str]:
+    per_char = char_report.get("per_char", {})
+    letters = [
+        (ch, st)
+        for ch, st in per_char.items()
+        if ch in _VI_LETTER_SET and st.get("total", 0) > 0
+    ]
+    # Weakest by recall; ties go to the letter with more evidence, then to the letter itself.
+    letters.sort(key=lambda kv: (kv[1]["recall"], -kv[1]["total"], kv[0]))
+
+    lines = [
+        "",
+        "## 7. Nhận diện theo ký tự",
+        "",
+        "Ghi chú: đối chiếu theo NFC, không chuẩn hóa vị trí dấu kiểu cũ/mới (khác với CER/WER ở trên). "
+        "Bảng chỉ xét chữ cái tiếng Việt (`VIETNAMESE_LETTERS`).",
+        "",
+        f"- **Tone-only error rate:** {char_report.get('tone_only_error_rate', 0.0) * 100:.2f}%",
+        f"- **Diacritic error rate:** {char_report.get('diacritic_error_rate', 0.0) * 100:.2f}%",
+        "",
+        f"### {_WEAKEST_LETTERS} chữ cái có recall thấp nhất",
+        "",
+        "| Ký tự | Recall | Đúng / Tổng |",
+        "| --- | ---: | ---: |",
+    ]
+    for ch, st in letters[:_WEAKEST_LETTERS]:
+        lines.append(f"| `{ch}` | {st['recall'] * 100:.1f}% | {st['correct']} / {st['total']} |")
+
+    confusions = [
+        c for c in char_report.get("confusions", []) if c["ref"] in _VI_LETTER_SET
+    ][:_TOP_CONFUSIONS_SHOWN]
+    lines.extend(
+        [
+            "",
+            "### Top nhầm lẫn (ký tự tiếng Việt đúng → ký tự dự đoán)",
+            "",
+            "| Đúng | Dự đoán | Số lần |",
+            "| --- | --- | ---: |",
+        ]
+    )
+    if not confusions:
+        lines.append("| - | - | 0 |")
+    for c in confusions:
+        hyp = c["hyp"] if c["hyp"] else "(xóa)"
+        lines.append(f"| `{c['ref']}` | `{hyp}` | {c['count']} |")
+    return lines
+
+
 def render_markdown_report(
     summary: dict,
     records: list[dict],
     *,
     init_ms: dict[str, float],
+    char_report: dict | None = None,
+    tag: str = "",
 ) -> str:
     ov = summary["overall"]
+    title = "# DBNet + VietOCR ONNX Benchmark Report"
+    if tag:
+        title += f" (tag: {tag})"
     lines = [
-        "# DBNet + VietOCR ONNX Benchmark Report",
+        title,
         "",
         "## 1. Session Initialization (Cold Start)",
         "",
@@ -368,6 +474,10 @@ def render_markdown_report(
         for r in err_recs:
             lines.append(f"- `{r['id']}` ({r['condition']}): {r.get('error', 'unknown')}")
 
+    if char_report is None:
+        char_report = build_char_report(records)
+    lines.extend(_render_char_section(char_report))
+
     return "\n".join(lines) + "\n"
 
 
@@ -393,7 +503,14 @@ def main() -> None:
     parser.add_argument("--with-spelling", action="store_true")
     parser.add_argument("--save-overlays", action="store_true")
     parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument(
+        "--tag",
+        default="",
+        help="Nhãn ghi vào tên file báo cáo, ví dụ baseline -> results_baseline.json, report_baseline.md.",
+    )
     args = parser.parse_args()
+    if args.tag and not _TAG_PATTERN.fullmatch(args.tag):
+        parser.error("--tag chỉ được gồm chữ cái ASCII, chữ số, '_' hoặc '-'")
 
     os.makedirs(args.out_dir, exist_ok=True)
     manifest_path = (
@@ -417,19 +534,27 @@ def main() -> None:
         overlay_dir=overlay_dir,
     )
 
-    payload = {
-        "session_init_ms": runner.session_init_ms,
-        "warmup_ms": warmup_ms,
-        "summary": summary,
-        "records": records,
-    }
-    with open(os.path.join(args.out_dir, "results.json"), "w", encoding="utf-8") as f:
+    char_report = build_char_report(records)
+    payload = build_results_payload(
+        summary,
+        records,
+        char_report=char_report,
+        init_ms=runner.session_init_ms,
+        warmup_ms=warmup_ms,
+        tag=args.tag,
+    )
+    results_name, report_name = results_file_names(args.tag)
+    with open(os.path.join(args.out_dir, results_name), "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
     report_md = render_markdown_report(
-        summary, records, init_ms=runner.session_init_ms
+        summary,
+        records,
+        init_ms=runner.session_init_ms,
+        char_report=char_report,
+        tag=args.tag,
     )
-    with open(os.path.join(args.out_dir, "report.md"), "w", encoding="utf-8") as f:
+    with open(os.path.join(args.out_dir, report_name), "w", encoding="utf-8") as f:
         f.write(report_md)
 
     print(report_md)
