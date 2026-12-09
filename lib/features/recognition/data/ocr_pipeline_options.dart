@@ -23,6 +23,7 @@ final class OcrPipelineOptions {
   /// Cắt dòng có width / height lớn hơn giá trị này tại khoảng trống mực. 0 nghĩa là tắt.
   final int maxLineAspect;
 
-  /// Độ rộng beam search. Chưa được dùng cho đến Task 6.
+  /// Độ rộng beam search. Mặc định 1 (greedy). Chưa nối vào runtime vì cổng
+  /// Task 6 không đạt (xem docs/ocr-improvement/ket-qua.md, mục Beam search).
   final int beamWidth;
 }
