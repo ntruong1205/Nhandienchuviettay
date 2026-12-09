@@ -28,13 +28,13 @@ TOOLS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TOOLS_DIR.parent
 DEFAULT_OUT_DIR = REPO_ROOT / "datasets" / "ocr_eval" / "synthetic_vi"
 
-# Conditions used for the generated dataset (manifest.json).
-DATASET_CONDITIONS: tuple[str, ...] = ("clear", "tilt_2", "tilt_5", "dim", "grid", "blur", "long_line")
 # Tilt angles in degrees; tilt_3 exists only for the committed test fixture.
 _TILT_DEGREES: dict[str, int] = {"tilt_2": 2, "tilt_3": 3, "tilt_5": 5}
 RENDER_CONDITIONS: tuple[str, ...] = ("clear", "tilt_2", "tilt_3", "tilt_5", "dim", "grid", "blur", "long_line")
 
 LONG_LINE_MIN_CHARS = 90
+LONG_LINE_COUNT = 8
+PAIRED_CONDITIONS: tuple[str, ...] = ("clear", "tilt_2", "tilt_5", "dim", "grid", "blur")
 _FONT_SIZES: tuple[int, ...] = (40, 44, 48, 52)
 _INK = (25, 25, 35)
 _GRID_BLUE = (176, 208, 232)
@@ -75,6 +75,34 @@ _NATURAL_SENTENCES: tuple[str, ...] = (
     "ỨNG DỤNG NHẬN DIỆN CHỮ VIẾT TAY, HỖ TRỢ ĐỌC TỪ ẢNH CHỤP.",
 )
 _PRACTICE_ROW_LETTERS = 24
+
+# Fixed paired set: each sentence is rendered in every paired condition with the same font.
+PAIRED_SENTENCES: tuple[str, ...] = (
+    "Hôm nay trời mưa nhỏ, em mang theo ô đi học.",
+    "Bà ngoại kể chuyện về cánh đồng lúa xanh mướt.",
+    "Thầy dặn chúng em viết chữ đều nét và giữ vở sạch.",
+    "Ở chợ Bến Thành, người bán hàng mời khách mua trái cây.",
+    "Đường phố Hà Nội buổi sáng đông đúc xe cộ.",
+    "Chị Thủy nấu món phở bò rất ngon và thơm.",
+    "Mẹ dặn con ăn đủ rau xanh và đi ngủ đúng giờ.",
+    "Khi viết tay, cần giữ tư thế ngồi thoải mái.",
+    "Cuối tuần, cả nhà đạp xe ra bờ hồ ngắm hoàng hôn.",
+    "Tiếng sáo trúc vọng qua mái đình làng chiều nay.",
+    "Quê hương là nơi ta lớn lên và giữ mãi kỷ niệm.",
+    "Cô giáo khen những bài viết cẩn thận và sạch đẹp.",
+    "Ngoài trời mưa phùn, quán cà phê vắng khách.",
+    "Giữa ngày hè oi ả, một cơn mưa rào kéo về.",
+    "Dưới ánh đèn vàng, mẹ vá lại chiếc áo cũ cho em.",
+    "Mèo con nằm ngủ dưới bóng cây mát rượi.",
+    "Nếu ai hỏi lẽ phải, cô ấy sẽ nói thẳng và rõ ràng.",
+    "Bạn Mỹ kể rằng tỷ số trận đấu thật sát sao.",
+    "Ngày xưa, cả làng cùng sửa lại cây cầu tre.",
+    "Mặt bàn gỗ nhẵn bóng được lau bằng khăn ẩm.",
+    "Trong trò chơi chẵn lẻ, các bạn reo hò thích thú.",
+    "Chị Hằng xếp sách vở gọn gàng trước giờ học.",
+    "Ông Ẩn ở đầu làng hiền lành và hay giúp đỡ.",
+    "Chú bé ham học, tối nào cũng đọc sách đến khuya.",
+)
 
 
 def _practice_rows(min_per_letter: int, natural: tuple[str, ...]) -> list[str]:
@@ -225,13 +253,21 @@ def render_sample(text: str, font_path: str, condition: str, rng: random.Random)
     return image
 
 
+def build_letter_rows(min_per_letter: int = 3) -> list[str]:
+    """Tonal practice rows that bring the paired sentences up to min_per_letter per letter."""
+    return _practice_rows(min_per_letter, PAIRED_SENTENCES)
+
+
 def _long_line_text(items: list[str], start: int) -> str:
+    """Join consecutive items (cyclic from start) with spaces until the line has >= LONG_LINE_MIN_CHARS."""
     parts: list[str] = []
     index = start
-    while sum(len(p) + 1 for p in parts) < LONG_LINE_MIN_CHARS:
+    while True:
         parts.append(items[index % len(items)])
         index += 1
-    return " ".join(parts)
+        joined = " ".join(parts)
+        if len(joined) >= LONG_LINE_MIN_CHARS and len(parts) >= 2:
+            return joined
 
 
 def _entry(entry_id: str, image_rel: str, text: str, condition: str, font: str, tilt: int | None) -> dict:
@@ -247,23 +283,58 @@ def _entry(entry_id: str, image_rel: str, text: str, condition: str, font: str, 
     return entry
 
 
+def _remove_previous_images(out_dir: Path) -> None:
+    """Delete images listed by a previous manifest so stale files cannot linger."""
+    manifest = out_dir / "manifest.json"
+    if not manifest.is_file():
+        return
+    for old in json.loads(manifest.read_text(encoding="utf-8")):
+        path = out_dir / old["image"]
+        if path.is_file():
+            path.unlink()
+
+
 def build_dataset(out_dir: Path, fonts: list[str], seed: int) -> list[dict]:
-    """Render every item under every dataset condition and write images/ and manifest.json."""
+    """Render the dataset and write images/ and manifest.json.
+
+    Groups:
+      paired     - every PAIRED_SENTENCES entry in every PAIRED_CONDITIONS; font chosen by sentence index only.
+      long_line  - LONG_LINE_COUNT lines, each joining 2-3 PAIRED_SENTENCES.
+      letters    - tonal practice rows from build_letter_rows(), rendered clear.
+    """
     if not fonts:
         raise ValueError("no fonts to render with")
-    items = build_coverage_sentences()
-    rng = random.Random(seed)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _remove_previous_images(out_dir)
     (out_dir / "images").mkdir(parents=True, exist_ok=True)
+    rng = random.Random(seed)
     entries: list[dict] = []
-    for c_index, condition in enumerate(DATASET_CONDITIONS):
-        for i, item in enumerate(items):
-            font = fonts[(c_index + i) % len(fonts)]
-            text = _long_line_text(items, i) if condition == "long_line" else item
-            image, tilt = render_sample_info(text, font, condition, rng)
-            entry_id = f"{condition}_{i:03d}"
-            image_rel = f"images/{entry_id}.png"
-            image.save(out_dir / image_rel, optimize=True)
-            entries.append(_entry(entry_id, image_rel, text, condition, font, tilt))
+
+    def _add(entry_id: str, text: str, condition: str, render_as: str, font: str, group: str,
+             sentence_id: int | None = None) -> None:
+        image, tilt = render_sample_info(text, font, render_as, rng)
+        image_rel = f"images/{entry_id}.png"
+        image.save(out_dir / image_rel, optimize=True)
+        entry = _entry(entry_id, image_rel, text, condition, font, tilt)
+        entry["group"] = group
+        if sentence_id is not None:
+            entry["sentence_id"] = sentence_id
+        entries.append(entry)
+
+    for condition in PAIRED_CONDITIONS:
+        for i, text in enumerate(PAIRED_SENTENCES):
+            font = fonts[i % len(fonts)]
+            _add(f"{condition}_{i:03d}", text, condition, condition, font, "paired", sentence_id=i)
+
+    for k in range(LONG_LINE_COUNT):
+        start = k * 3
+        font = fonts[start % len(fonts)]
+        _add(f"long_line_{k:03d}", _long_line_text(PAIRED_SENTENCES, start), "long_line",
+             "long_line", font, "long_line")
+
+    for k, text in enumerate(build_letter_rows()):
+        _add(f"letters_{k:03d}", text, "letters", "clear", fonts[k % len(fonts)], "letters")
+
     (out_dir / "manifest.json").write_text(
         json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

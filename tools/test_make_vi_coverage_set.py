@@ -183,5 +183,94 @@ class TestDatasetOutputs(unittest.TestCase):
             self.assertIn(label, sheet)
 
 
+def _two_vi_fonts():
+    candidates = [str(WINDOWS_FONT_DIR / n) for n in ("arial.ttf", "calibri.ttf", "times.ttf", "verdana.ttf")]
+    candidates = [p for p in candidates if Path(p).exists()]
+    qualifying, _ = mvc.split_fonts_by_coverage(candidates)
+    return qualifying[:2] if len(qualifying) >= 2 else None
+
+
+class TestPairedSentences(unittest.TestCase):
+    def test_paired_sentences_are_24_distinct_sentences_of_at_most_60_chars(self):
+        self.assertEqual(len(mvc.PAIRED_SENTENCES), 24)
+        self.assertEqual(len(set(mvc.PAIRED_SENTENCES)), 24)
+        for sentence in mvc.PAIRED_SENTENCES:
+            self.assertLessEqual(len(sentence), 60, sentence)
+            self.assertNotIn("\n", sentence)
+
+    def test_long_line_text_reaches_90_chars_at_exact_boundary(self):
+        # Two parts join to 89 characters; the third part must be added to reach 90.
+        text = mvc._long_line_text(["a" * 44, "b" * 44, "c" * 10], 0)
+        self.assertGreaterEqual(len(text), mvc.LONG_LINE_MIN_CHARS)
+        self.assertEqual(text.count(" "), 2)
+
+    def test_letter_rows_and_paired_sentences_cover_every_letter_three_times(self):
+        rows = mvc.build_letter_rows()
+        text = "".join(mvc.PAIRED_SENTENCES) + "".join(rows)
+        missing = [ch for ch in VIETNAMESE_LETTERS if text.count(ch) < 3]
+        self.assertFalse(missing, f"letters under 3 occurrences: {''.join(missing)}")
+
+
+class TestPairedDataset(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fonts = _two_vi_fonts()
+        if fonts is None:
+            raise unittest.SkipTest("need two Vietnamese-capable system fonts in C:\\Windows\\Fonts")
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.fonts = fonts
+        cls.entries = mvc.build_dataset(Path(cls._tmp.name), fonts, seed=7)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_paired_conditions_share_sentences_and_fonts(self):
+        paired = [e for e in self.entries if e["group"] == "paired"]
+        conditions = {"clear", "tilt_2", "tilt_5", "dim", "grid", "blur"}
+        self.assertEqual({e["condition"] for e in paired}, conditions)
+        truths = {c: sorted(e["ground_truth"] for e in paired if e["condition"] == c) for c in conditions}
+        reference = truths["clear"]
+        for condition in conditions:
+            self.assertEqual(truths[condition], reference, condition)
+
+        writers_by_sid: dict[int, set[str]] = {}
+        truths_by_sid: dict[int, set[str]] = {}
+        for e in paired:
+            writers_by_sid.setdefault(e["sentence_id"], set()).add(e["writer"])
+            truths_by_sid.setdefault(e["sentence_id"], set()).add(e["ground_truth"])
+        self.assertEqual(len(writers_by_sid), 24)
+        for sid in writers_by_sid:
+            self.assertEqual(len(writers_by_sid[sid]), 1, f"sentence {sid} changes font across conditions")
+            self.assertEqual(len(truths_by_sid[sid]), 1, f"sentence {sid} changes text across conditions")
+        self.assertGreaterEqual(len({next(iter(w)) for w in writers_by_sid.values()}), 2)
+
+    def test_long_line_group_joins_two_or_three_paired_sentences(self):
+        long_entries = [e for e in self.entries if e["group"] == "long_line"]
+        self.assertEqual(len(long_entries), mvc.LONG_LINE_COUNT)
+        sentences = list(mvc.PAIRED_SENTENCES)
+        for e in long_entries:
+            self.assertEqual(e["condition"], "long_line")
+            self.assertGreaterEqual(len(e["ground_truth"]), mvc.LONG_LINE_MIN_CHARS)
+            matched = False
+            for start in range(len(sentences)):
+                for n in (2, 3):
+                    chunk = [sentences[(start + k) % len(sentences)] for k in range(n)]
+                    if e["ground_truth"] == " ".join(chunk):
+                        matched = True
+            self.assertTrue(matched, e["ground_truth"])
+
+    def test_letters_group_is_separate_and_renders_letter_rows(self):
+        letters = [e for e in self.entries if e["group"] == "letters"]
+        self.assertTrue(letters)
+        self.assertEqual({e["condition"] for e in letters}, {"letters"})
+        self.assertEqual(sorted(e["ground_truth"] for e in letters), sorted(mvc.build_letter_rows()))
+        for e in self.entries:
+            self.assertIn(e["group"], {"paired", "long_line", "letters"})
+            self.assertNotEqual(e["condition"], "tilt_3")
+            if e["group"] == "paired":
+                self.assertIsInstance(e["sentence_id"], int)
+
+
 if __name__ == "__main__":
     unittest.main()
