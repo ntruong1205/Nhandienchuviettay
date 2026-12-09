@@ -302,7 +302,51 @@ Kết luận có giới hạn: cắt dòng tại khoảng trống làm tăng đ�
 
 ## Beam search
 
-Chưa chạy (đây là mốc của Task 6, sẽ ghi sau khi có thay đổi).
+Bộ đo và điều kiện như mục Cắt dòng dài: `out/gate/manifest-gate.json` (152 mục: paired 144 + long_line 8), `--max-line-aspect 16`, không `--deskew`, cùng trọng số. Mỗi lần đo chạy:
+
+```
+python tools/benchmark_ocr.py --manifest out/gate/manifest-gate.json --out-dir out/gate/<tag> --tag gate-<tag> --warmup 1 --runs 1 --max-line-aspect 16 --beam-width <N> [--ban-special]
+```
+
+Đầu ra thô: `out/gate/beam1/`, `out/gate/beam1ban/`, `out/gate/beam3/` (không commit). Đối chứng beam1 (greedy cũ) cho 152/152 dự đoán giống hệt `out/gate-guard/a16`.
+
+Micro-CER (%), tính theo bản ghi; cột Paired loại nhóm letters:
+
+| Cấu hình | clear | tilt_2 | tilt_5 | dim | grid | blur | Paired (144) | long_line (8) | Tổng (152) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| beam1 (đối chứng) | 1.64 | 0.18 | 3.38 | 1.64 | 1.28 | 3.19 | 1.89 | 24.11 | **4.50** |
+| beam1 + ban_special | 1.64 | 0.18 | 3.38 | 1.64 | 1.28 | 3.19 | 1.89 | 24.11 | **4.50** |
+| beam3 | 1.64 | 0.18 | 3.38 | 1.64 | 1.28 | 2.37 | 1.75 | 24.11 | **4.38** |
+| beam5 | chưa có kết quả | | | | | | | | |
+
+Tỷ lệ lỗi khác (tổng 152): WER 7.48 / 7.48 / 7.31 (%); khớp hoàn toàn 67.1 / 67.1 / 67.1 % (102/152).
+
+Thời gian giải mã và số lần gọi decoder:
+
+| Cấu hình | ms/dòng (tổng) | ms/dòng (giai đoạn decoder) | Lần gọi decoder/ảnh, trung bình | Trung vị | Tối đa |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| beam1 (đối chứng) | 1672.6 | 1205.5 | 48.6 | 45 | 140 |
+| beam1 + ban_special | 1413.7 | 1060.7 | 48.6 | 45 | 140 |
+| beam3 | 5780.9 | 5475.4 | 215.3 | 148 | 815 |
+
+Số ảnh có từ 120 lần gọi decoder trở lên: 3 (beam1), 3 (beam1 + ban), 146 (beam3). Mỗi lần gọi decoder tốn gần như nhau (24.8 so với 25.4 ms), nên thời gian tăng gần như đúng theo số lần gọi.
+
+Cổng quyết định (Task 6, bước 4):
+- **beam3: KHÔNG ĐẠT** trên cả hai tiêu chí. Giảm CER tổng 0.12 điểm (cần ≥ 0.5). Thời gian ms/dòng gấp 3.46 lần (giới hạn 3 lần); giai đoạn decoder gấp 4.54 lần.
+- **beam5: không có kết quả.** Tiến trình beam5 chạy song song từ một phiên khác (không do lượt đo này khởi động) tranh CPU, kết thúc không để lại file kết quả. Không chạy lại theo quyết định của người điều phối: beam5 chỉ tốn thêm thời gian, nên không thể đạt giới hạn 3 lần khi beam3 đã vượt. Ghi nhận là "không chạy đến nơi, loại vì chi phí đã vượt ở beam3".
+- **Kết luận: không qua cổng.** `OcrPipelineOptions.beamWidth` giữ mặc định 1. Không nối beam search vào `FlutterVietOcrOnnxRuntime`. Code beam search (Python và Dart) vẫn có, không được bật mặc định. Biến `--dart-define=OCR_BEAM_WIDTH` hiện chưa có tác dụng trong runtime.
+
+Ảnh hưởng của `ban_special`: beam1 và beam1 + ban giống hệt nhau trên 152/152 dự đoán. Cấm pad, sos, mask không đổi kết quả greedy trên bộ này, vì greedy không chọn các token đó ở các bước đã đo.
+
+`long_line` (dự đoán / nhãn, ký tự):
+- beam1: 50/91, 55/98, 54/90, 53/96, 139/136, 61/90, 139/137, 138/137. Tỷ lệ trung bình 0.79. CER theo mẫu: 45.1, 43.9, 40.0, 56.2, 2.9, 32.2, 2.2, 0.7.
+- beam3: giống beam1 ở 7/8 mẫu. Ở `long_line_007` beam1 chèn dấu cách (`l ành`), beam3 bỏ mất chữ `l` (`ành`). Cả hai đều là đúng 1 lỗi ký tự (CER 0.73%), nên chỉ khác về độ dài (138 so với 136). CER long_line không đổi: 24.11%.
+- Beam không sửa được nguyên nhân dự đoán ngắn ở bốn mẫu `long_line_000` đến `003`. Nguyên nhân dừng sớm (early-`<eos>`) vẫn chưa được xác định.
+
+Giới hạn:
+- Bộ đo là chữ in tổng hợp (paired 24 câu, long_line 8 mẫu). Đây không phải CER chữ viết tay. Không rút ra kết luận nào về chữ viết tay.
+- Mức giảm 0.12 điểm của beam3 nằm ở điều kiện `blur` (3.19 → 2.37). Đó là biến động trên một điều kiện, không phải cải thiện chung.
+- Thời gian đo trên máy dùng chung với các tiến trình khác, nên ms/dòng chỉ định hướng. Kết luận không phụ thuộc vào thời gian: beam3 đã trượt tiêu chí CER, và số lần gọi decoder tăng gấp 4.4 lần.
 
 ## Giao diện decoder
 
