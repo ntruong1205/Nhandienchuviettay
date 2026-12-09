@@ -72,6 +72,9 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
     corrector: widget.corrector,
   );
   String? _original;
+
+  /// Ảnh của kết quả chụp hiện tại; null khi kết quả đến từ quét trực tiếp.
+  String? _photoPath;
   String? _ocrNotice;
   NoticeTone _ocrNoticeTone = NoticeTone.warning;
   var _ocrBusy = false;
@@ -185,7 +188,7 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
         return;
       }
 
-      await _applyRecognizedText(text);
+      await _applyRecognizedText(text, photoPath: path);
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -226,11 +229,13 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
 
   /// Phần sau khi có văn bản OCR, dùng chung cho chụp ảnh và quét trực tiếp:
   /// đặt văn bản vào ô chỉnh sửa, lưu bản OCR gốc rồi kiểm tra chính tả.
-  Future<void> _applyRecognizedText(String text) async {
+  /// [photoPath] chỉ truyền khi là ảnh chụp; quét trực tiếp để null nên không có ảnh.
+  Future<void> _applyRecognizedText(String text, {String? photoPath}) async {
     _session.reset();
     _text.text = text;
     setState(() {
       _original = text;
+      _photoPath = photoPath;
       _ocrNotice = null;
       _ocrBusy = false;
     });
@@ -421,7 +426,7 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
               ],
               if (_original case final original?) ...[
                 const SizedBox(height: 12),
-                OriginalOcrCard(originalText: original),
+                OriginalOcrCard(originalText: original, imagePath: _photoPath),
               ],
             ],
           ),
