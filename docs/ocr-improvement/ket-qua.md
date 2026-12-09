@@ -377,7 +377,7 @@ Ngày: 09/12/2026. Nhánh `feat/ocr-07-cai-thien-nhan-dien`. Mã kiểm thử: `
 
 Ngưỡng khởi tạo phiên của sản phẩm là 20 s (`vietocr_onnx_engine.dart`, `_createSession`, `.timeout(sessionInitTimeout)`, khoảng dòng 191). `lib/main.dart` gắn `MlKitPhotoTextRecognizer` làm fallback, và `VietOcrPhotoTextRecognizer` chuyển sang ML Kit khi gặp BẤT KỲ lỗi nào (`vietocr_photo_text_recognizer.dart`, khoảng dòng 185-190). Trên máy ảo x86_64, lần khởi động nguội đã vượt 20 s một lần (run3, log có `Falling back due to error`; trong test không có ML Kit nên lỗi được ném ra), và `clear` ở run4 mất 23.7 s tổng cộng.
 
-Hệ quả: trên điện thoại thật, nếu một lần khởi động nguội vượt 20 s, OCR sẽ CHUYỂN SANG ML KIT MÀ KHÔNG BÁO LỖI cho người dùng. Người phụ trách phải đo thời gian khởi tạo nguội trên điện thoại thật và theo dõi cờ `fallback=true` trong `[VietOcrMetrics]` trước khi tin kết quả. Test đặt `sessionInitTimeout` 2 phút để đo pipeline, nên khác với mặc định của sản phẩm. Kết quả test không chứng minh điều gì về mặc định 20 s.
+Hệ quả: trên điện thoại thật, nếu một lần khởi động nguội vượt 20 s, OCR sẽ CHUYỂN SANG ML KIT MÀ KHÔNG BÁO LỖI cho người dùng. Người phụ trách phải đo thời gian khởi tạo nguội trên điện thoại thật và theo dõi dòng log `[VietOcr] Falling back due to error` (`vietocr_photo_text_recognizer.dart`, khoảng dòng 186) trước khi tin kết quả. Hiện app không in `[VietOcrMetrics]`, vì `lib/main.dart` không truyền `onMetrics`. Dòng `[VietOcrMetrics] ... fallback=...` chỉ xuất hiện khi test hoặc mã gọi đã nối `onMetrics`, như integration test này. Controller sẽ nối `onMetrics` trong `main.dart` ở một task sau. Test đặt `sessionInitTimeout` 2 phút để đo pipeline, nên khác với mặc định của sản phẩm. Kết quả test không chứng minh điều gì về mặc định 20 s.
 
 ### Máy ảo
 
@@ -427,7 +427,7 @@ Desktop: controller chạy `python tools/benchmark_ocr.py --manifest test/fixtur
 | `long_line` | 1.21% | 1.82% | gần giống | gần giống, thiếu một ký tự "è" (quê è, nơi): 167 so với 168 ký tự, 168 so với 169 bước |
 | micro | không tính | 16.72% | | |
 
-Trên cùng ba ảnh này, máy ảo bằng hoặc tốt hơn desktop. Con số "gấp khoảng 12 lần" so với CER micro 1.64% của `clear` ở mục Đo lại trên bộ ghép cặp là so với bộ đo tổng hợp khác (165 ảnh, dễ hơn), không phải so với ba ảnh này.
+Trên cùng ba ảnh này, máy ảo không kém hơn desktop về CER trên ba ảnh này (một lần chạy); hai bên lỗi theo kiểu khác nhau nên CER thấp hơn của máy ảo một phần là do độ dài. Con số "gấp khoảng 12 lần" so với CER micro 1.64% của `clear` ở mục Đo lại trên bộ ghép cặp là so với bộ đo tổng hợp khác (bộ 165 ảnh tổng hợp khác), không phải so với ba ảnh này.
 
 ### Kết quả và giới hạn
 

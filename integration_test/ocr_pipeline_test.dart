@@ -120,7 +120,7 @@ void main() {
     expect(computeCer(hypothesis: '  a  b ', reference: 'a b'), 0);
     expect(computeCer(hypothesis: '', reference: 'ab'), 1);
     expect(computeCer(hypothesis: 'x', reference: ''), 1);
-    // NFC: '\u00F4' (o mu dung san) bang '\u006F\u0302' ('o' + dau mu to hop).
+    // NFC: '\u00F4' (ô dựng sẵn) bằng '\u006F\u0302' ('o' + dấu mũ tổ hợp).
     expect(computeCer(hypothesis: '\u00F4', reference: '\u006F\u0302'), 0);
     expect(computeCer(hypothesis: '\u006F\u0302', reference: '\u00F4'), 0);
   });
