@@ -19,6 +19,9 @@ enum LiveOcrStatus {
 ///
 /// Chỉ một lần chụp và nhận dạng chạy tại một thời điểm, không xếp hàng.
 /// Sau [idlePause] không đổi cảnh thì tạm dừng cho tới khi cảnh đổi hoặc [resume].
+///
+/// Lỗi luồng khung hình là vĩnh viễn: sau đó không quét, [resume] không khôi phục,
+/// muốn tiếp tục phải tạo controller mới. Khung sai độ dài là lỗi tạm: khung đúng kế tiếp xoá lỗi.
 final class LiveOcrController extends ChangeNotifier {
   LiveOcrController({
     required this.camera,
@@ -49,6 +52,7 @@ final class LiveOcrController extends ChangeNotifier {
   bool _disposed = false;
   bool _scanning = false;
   bool _streamFailed = false;
+  bool _frameFault = false;
   bool _notifierDisposed = false;
   bool _forceNextScan = false;
   DateTime? _lastScanStart;
@@ -74,8 +78,9 @@ final class LiveOcrController extends ChangeNotifier {
   }
 
   /// Quét lại ở khung đứng yên kế tiếp, dù cảnh không đổi.
+  /// Không khôi phục được khi luồng khung hình đã lỗi (lỗi vĩnh viễn): khi đó không làm gì.
   void resume() {
-    if (_disposed) return;
+    if (_disposed || _streamFailed) return;
     _forceNextScan = true;
     _lastActivity = now();
     if (_status == LiveOcrStatus.paused) {
@@ -111,13 +116,26 @@ final class LiveOcrController extends ChangeNotifier {
   }
 
   void _onFrame(LumaFrame frame) {
-    if (_disposed) return;
+    // Luồng đã lỗi là vĩnh viễn: không xử lý khung nào nữa, không ghi status.
+    if (_disposed || _streamFailed) return;
     try {
       _detector.addFrame(frame);
     } catch (error) {
-      // Khung sai độ dài là lỗi của nguồn camera; báo lỗi, không làm hỏng luồng.
+      // Khung sai độ dài là lỗi tạm của nguồn camera; báo lỗi, khung đúng kế tiếp sẽ xoá.
+      _frameFault = true;
       _fail(error);
       return;
+    }
+    if (_frameFault && !_scanning) {
+      _frameFault = false;
+      if (_status == LiveOcrStatus.error) {
+        _update(() {
+          _error = null;
+          _status = _text.trim().isNotEmpty
+              ? LiveOcrStatus.showing
+              : LiveOcrStatus.waitingForStillCamera;
+        });
+      }
     }
     final at = now();
     if (_status == LiveOcrStatus.starting) {
@@ -195,6 +213,8 @@ final class LiveOcrController extends ChangeNotifier {
       _fail(e);
     } finally {
       _scanning = false;
+      // Lỗi khung đã được thay bằng kết quả hoặc lỗi của lần quét này.
+      _frameFault = false;
     }
   }
 

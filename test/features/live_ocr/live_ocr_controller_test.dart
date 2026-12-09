@@ -467,6 +467,62 @@ void main() {
     await controller.disposeController();
   });
 
+  test('khung sai độ dài là lỗi tạm: khung đúng kế tiếp đưa status về chờ và xoá error', () async {
+    final controller = buildController(camera, recognizer, clock)..start();
+    camera.pushFrame(LumaFrame(Uint8List(10)));
+    await settle();
+    expect(controller.status, LiveOcrStatus.error);
+
+    await pushN(camera, 10, 1);
+
+    expect(controller.status, LiveOcrStatus.waitingForStillCamera);
+    expect(controller.error, isNull);
+    await controller.disposeController();
+  });
+
+  test('lỗi luồng là vĩnh viễn: khung sau đó không quét, resume() không khôi phục, status và error giữ nguyên', () async {
+    recognizer.respond = (_) async => 'A';
+    final controller = buildController(camera, recognizer, clock)..start();
+    final streamError = StateError('camera hỏng');
+    camera.pushError(streamError);
+    await settle();
+    expect(controller.status, LiveOcrStatus.error);
+
+    // Luồng vẫn phát khung ổn định và đã đổi cảnh so với mốc ban đầu.
+    await pushN(camera, 10, 4);
+    expect(camera.captureCount, 0, reason: 'luồng đã chết: không chụp');
+    expect(recognizer.paths, isEmpty);
+    expect(controller.status, LiveOcrStatus.error);
+    expect(controller.error, same(streamError));
+
+    controller.resume();
+    await pushN(camera, 200, 4);
+    expect(
+      camera.captureCount,
+      0,
+      reason: 'resume() không khôi phục luồng đã chết',
+    );
+    expect(controller.status, LiveOcrStatus.error);
+    expect(controller.error, same(streamError));
+    await controller.disposeController();
+  });
+
+  test('disposeController() rồi dispose(): camera.dispose() đúng một lần, không assert, không notify', () async {
+    final controller = buildController(camera, recognizer, clock)..start();
+    var notifications = 0;
+    controller.addListener(() => notifications++);
+
+    await controller.disposeController();
+    final before = notifications;
+    controller
+        .dispose(); // không được ném lỗi "dispose đã gọi" của ChangeNotifier
+    await settle();
+
+    expect(camera.disposeCount, 1);
+    expect(camera.hasFrameListener, isFalse);
+    expect(notifications, before);
+  });
+
   test('resume() lúc đang đọc: đúng một lần quét cưỡng bức sau đó', () async {
     final gate = Completer<String>();
     recognizer.respond = (_) => gate.future;
