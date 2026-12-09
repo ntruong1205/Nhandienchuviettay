@@ -347,6 +347,8 @@ def _render_char_section(char_report: dict) -> list[str]:
     ]
     for ch, st in letters[:_WEAKEST_LETTERS]:
         lines.append(f"| `{ch}` | {st['recall'] * 100:.1f}% | {st['correct']} / {st['total']} |")
+    if not letters:
+        lines.append("| - | - | - |")
 
     confusions = [
         c for c in char_report.get("confusions", []) if c["ref"] in _VI_LETTER_SET

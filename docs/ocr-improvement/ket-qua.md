@@ -52,7 +52,7 @@ Thời gian trung bình theo giai đoạn (ms): tiền xử lý `40.2`, DBNet `2
 - `tone_only_error_rate` (trên các chữ có dấu, sai chỉ vì thanh điệu): **3.81%**
 - `diacritic_error_rate` (trên các chữ có dấu, sai dấu hoặc thanh): **6.71%**
 
-Các chữ dưới đây được xếp theo recall tăng dần, chỉ tính chữ cái tiếng Việt (`VIETNAMESE_LETTERS`). Dấu cách, dấu câu và ASCII không nằm trong bảng.
+Các chữ dưới đây được xếp theo recall tăng dần, chỉ tính chữ cái tiếng Việt (`VIETNAMESE_LETTERS`). Dấu cách, dấu câu và ASCII không nằm trong bảng. Báo cáo theo ký tự chỉ tính **thay thế** và **xóa**; **chèn** không được tính vì không có ký tự nhãn để gắn với nó, nên số liệu theo ký tự không phản ánh phần lỗi chèn.
 
 | Ký tự | Recall | Đúng / Tổng |
 | --- | ---: | ---: |
@@ -77,7 +77,7 @@ Các chữ dưới đây được xếp theo recall tăng dần, chỉ tính ch�
 | `Ã` | 4.2% | 1 / 24 |
 | `ĩ` | 4.2% | 1 / 24 |
 
-Cả 20 chữ này đều có 24 lần xuất hiện trong nhãn của bộ đo. Chưa kiểm tra xem chúng nằm ở ảnh liệt kê hay ở câu văn.
+**Cảnh báo:** cả 20 chữ này đều có đúng 24 lần xuất hiện trong nhãn và đều nằm trong các chuỗi liệt kê chữ hoa của bộ đo. Vì vậy bảng này có khả năng do ảnh liệt kê chữ hoa chi phối, không phản ánh riêng từng chữ. **Không dùng 20 chữ yếu nhất này để xếp thứ tự Task 4-6.**
 
 ### Top nhầm lẫn (chữ đúng → chữ dự đoán)
 
@@ -94,7 +94,7 @@ Cả 20 chữ này đều có 24 lần xuất hiện trong nhãn của bộ đo.
 | `v` | (xóa) | 141 |
 | `đ` | (xóa) | 119 |
 
-Tất cả 10 nhầm lẫn hàng đầu đều là **xóa** (chữ đúng bị bỏ sót), không phải thay thế bằng chữ khác. Đây là dấu hiệu quan trọng nhất của đợt đo này.
+Trong số chữ cái tiếng Việt, cả 10 nhầm lẫn hàng đầu đều là **xóa** (chữ đúng bị bỏ sót), không phải thay thế bằng chữ khác. Đây là dấu hiệu quan trọng nhất của đợt đo này.
 
 ### Mẫu tệ nhất (theo CER thô, công cụ in ra)
 
@@ -106,37 +106,15 @@ Tất cả 10 nhầm lẫn hàng đầu đều là **xóa** (chữ đúng bị b
 
 CER trên 100% là do OCR chèn nhiều chữ hơn nhãn (CER có thể vượt 100%).
 
-## Phân tích thêm (tính lại từ `results_baseline.json`, không phải đầu ra của công cụ)
-
-Phần này do tôi tính lại bằng một đoạn script đọc `out/baseline/results_baseline.json`, không phải số công cụ in ra. Dùng để kiểm tra kết luận, không thay thế bảng ở trên.
-
-- Có 58 / 259 mẫu là ảnh liệt kê chữ hoa (trung bình 50 ký tự nhãn). Phần còn lại là câu văn (trung bình 91 ký tự).
-- Micro-CER theo điều kiện, tách hai loại mẫu:
-
-| Điều kiện | Liệt kê chữ hoa (9 mẫu) | Câu văn (28 mẫu) |
-| --- | ---: | ---: |
-| blur | 60.2% | 43.2% |
-| clear | 63.6% | 42.4% |
-| dim | 76.2% | 43.9% |
-| grid | 60.5% | 44.1% |
-| long_line | 64.7% (4 mẫu) | 53.8% (33 mẫu) |
-| tilt_2 | 41.9% | 21.1% |
-| tilt_5 | 56.7% | 57.1% |
-
-- Khớp hoàn toàn: chỉ `tilt_2` có 6 mẫu; các điều kiện khác có 0.
-- Hệ quả: các điều kiện không kiểm soát được văn bản. `tilt_2` câu văn (21.1%) thấp hơn `clear` câu văn (42.4%), nên **không thể tách hiệu ứng nghiêng khỏi nội dung câu** trong bộ này.
-
 ## Xếp hạng điểm yếu và thứ tự Task 4-6
 
-Kết luận (mặc định): **nghiêng → cắt dòng dài → beam search**.
+Thứ tự Task 4-6 **chưa được quyết định bằng bảng đo gốc này**. Quyết định sẽ được đưa ra sau chẩn đoán Task 3b (bộ ghép cặp, do controller thực hiện để đo lại).
 
-1. **Số liệu ủng hộ giữ hai mục đầu.** `tilt_5` (57.00%) và `long_line` (54.87%) là hai điều kiện có CER cao nhất trong bảng chính, trong khi `tilt_2` chỉ 24.20%. Trên câu văn, `tilt_5` (57.1%) và `long_line` (53.8%) cũng là hai mức cao nhất, đây là số tôi tính lại.
-2. **Số liệu không đủ để chốt thứ tự giữa nghiêng và dòng dài.** Hai điều kiện gần ngang nhau khi chỉ xét câu văn, và phép so sánh bị ảnh hưởng bởi nội dung khác nhau giữa các điều kiện (xem phần phân tích thêm).
-3. **Lỗi chủ yếu là mất chữ (xóa), không phải nhận sai chữ.** Top nhầm lẫn toàn là `(xóa)`. Điều này phù hợp với giả thuyết dòng dài bị cắt hoặc giải mã dừng sớm, nên đáng cân nhắc đưa Task 5 (cắt dòng dài) lên trước Task 4 (nghiêng). Đây là quyết định cần nhóm xác nhận, chưa phải kết luận chắc chắn.
-4. **Beam search (Task 6) chưa có bằng chứng.** Số liệu chưa cho thấy lỗi do chọn sai chuỗi trong các phương án cạnh tranh. Nên đo lại sau Task 4-5 trước khi quyết định.
-5. **Điểm chung:** ngay cả câu văn ở điều kiện `clear` (42.4%) cũng đã cao. Nghiêng và dòng dài không giải thích được toàn bộ sai số. Cần cẩn thận khi kết luận trên bộ chữ in này.
-
-Đề xuất: giữ thứ tự mặc định cho đến khi nhóm xem xét mục 3. Nếu nhóm đồng ý, đổi Task 4 và Task 5 cho nhau.
+- Bảng chính chỉ cho thấy `tilt_5` (57.00%) và `long_line` (54.87%) có Micro-CER cao nhất, còn `tilt_2` thấp (24.20%).
+- Các điều kiện dùng câu văn khác nhau, và bộ có ảnh liệt kê chữ hoa. Vì vậy chưa thể tách hiệu ứng nghiêng hoặc dòng dài khỏi nội dung văn bản.
+- Lỗi chủ yếu trong top nhầm lẫn là xóa chữ (trong số chữ cái tiếng Việt). Điều này gợi ý dòng dài bị cắt hoặc giải mã dừng sớm, nhưng chưa được chẩn đoán.
+- Beam search: bảng này chưa có bằng chứng nào về lỗi chọn sai chuỗi.
+- Không dùng bảng 20 chữ cái yếu nhất để xếp thứ tự (xem cảnh báo ở trên).
 
 ## Chống nghiêng
 

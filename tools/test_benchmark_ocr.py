@@ -1,19 +1,50 @@
+import contextlib
+import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
+import benchmark_ocr
 from benchmark_ocr import (
     build_char_report,
     build_results_payload,
     evaluate_manifest,
     generate_synthetic_dataset,
     load_manifest,
+    main,
     render_markdown_report,
     results_file_names,
 )
-from ocr_metrics import compute_cer, compute_wer, summarize_records
+from ocr_metrics import VIETNAMESE_LETTERS, compute_cer, compute_wer, summarize_records
+
+
+def _char_report(per_char, confusions=()):
+    return {
+        "per_char": per_char,
+        "tone_only_error_rate": 0.0,
+        "diacritic_error_rate": 0.0,
+        "confusions": list(confusions),
+        "by_condition": {},
+    }
+
+
+def _stat(recall, total=5):
+    return {"total": total, "correct": round(recall * total), "recall": recall}
+
+
+def _section_7(md):
+    return md[md.index("## 7. Nhận diện theo ký tự"):]
+
+
+def _weakest_rows(md):
+    section = _section_7(md)
+    start = section.index("### 20 chữ cái")
+    end = section.index("### Top nhầm lẫn")
+    return [ln for ln in section[start:end].splitlines() if ln.startswith("| `")]
 
 
 def _ok_record(rec_id, condition, ground_truth, prediction):
@@ -48,6 +79,9 @@ def _ok_record(rec_id, condition, ground_truth, prediction):
 
 class _StubRunner:
     session_init_ms = {"det": 10.0, "enc": 20.0, "dec": 15.0}
+
+    def warmup(self, runs=1):
+        return 1.0
 
     def run_image(self, image_path, *, with_spelling=False, overlay_path=None):
         if not os.path.exists(image_path):
@@ -154,6 +188,121 @@ class TestBenchmarkOcrCli(unittest.TestCase):
             results_file_names("baseline"),
             ("results_baseline.json", "report_baseline.md"),
         )
+
+    def test_weakest_table_excludes_non_vietnamese_characters(self):
+        per_char = {
+            ".": _stat(0.0),
+            "5": _stat(0.0),
+            " ": _stat(0.0),
+            "a": _stat(0.5),
+        }
+        confusions = [
+            {"ref": ".", "hyp": "", "count": 9},
+            {"ref": "5", "hyp": "6", "count": 4},
+        ]
+        md = render_markdown_report(
+            summarize_records([]),
+            [],
+            init_ms={},
+            char_report=_char_report(per_char, confusions),
+        )
+        rows = _weakest_rows(md)
+        self.assertEqual(len(rows), 1)
+        self.assertIn("`a`", rows[0])
+        self.assertNotIn("| `.` |", _section_7(md))
+        self.assertNotIn("| `5` |", _section_7(md))
+
+    def test_weakest_table_has_twenty_rows_when_more_letters_have_errors(self):
+        letters = list(dict.fromkeys(VIETNAMESE_LETTERS))[:25]
+        per_char = {ch: _stat(0.0) for ch in letters}
+        md = render_markdown_report(
+            summarize_records([]),
+            [],
+            init_ms={},
+            char_report=_char_report(per_char),
+        )
+        self.assertEqual(len(_weakest_rows(md)), 20)
+
+    def test_weakest_table_shows_fewer_rows_when_fewer_letters_have_errors(self):
+        letters = list(dict.fromkeys(VIETNAMESE_LETTERS))[:3]
+        per_char = {ch: _stat(0.0) for ch in letters}
+        md = render_markdown_report(
+            summarize_records([]),
+            [],
+            init_ms={},
+            char_report=_char_report(per_char),
+        )
+        self.assertEqual(len(_weakest_rows(md)), 3)
+
+    def test_section_7_has_nfc_note_and_empty_fallback_row(self):
+        md = render_markdown_report(
+            summarize_records([]),
+            [],
+            init_ms={},
+            char_report=_char_report({}),
+        )
+        section = _section_7(md)
+        self.assertIn("NFC", section)
+        self.assertIn("| - | - | - |", section)
+
+    def test_empty_records_render_section_7_fallback(self):
+        md = render_markdown_report(summarize_records([]), [], init_ms={})
+        section = _section_7(md)
+        self.assertIn("NFC", section)
+        self.assertIn("| - | - | - |", section)
+        self.assertEqual(_weakest_rows(md), [])
+
+    def _write_min_manifest(self, tmp):
+        img = os.path.join(tmp, "ok.png")
+        with open(img, "wb") as f:
+            f.write(b"dummy")
+        manifest = os.path.join(tmp, "manifest.json")
+        with open(manifest, "w", encoding="utf-8") as f:
+            json.dump(
+                [
+                    {
+                        "id": "ok1",
+                        "image": "ok.png",
+                        "ground_truth": "hôm nay tôi đi học",
+                        "condition": "clear",
+                    }
+                ],
+                f,
+                ensure_ascii=False,
+            )
+        return manifest
+
+    def _run_main(self, argv_tail, out_dir, manifest):
+        argv = ["benchmark_ocr.py", "--manifest", manifest, "--out-dir", out_dir,
+                "--warmup", "0", "--runs", "1", *argv_tail]
+        with mock.patch.object(benchmark_ocr, "OcrBenchmarkRunner",
+                               lambda **kwargs: _StubRunner()), \
+                mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stdout(io.StringIO()):
+            main()
+
+    def test_main_writes_tagged_file_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = self._write_min_manifest(tmp)
+            out_dir = os.path.join(tmp, "out")
+            self._run_main(["--tag", "foo"], out_dir, manifest)
+            self.assertTrue(os.path.exists(os.path.join(out_dir, "results_foo.json")))
+            self.assertTrue(os.path.exists(os.path.join(out_dir, "report_foo.md")))
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "results.json")))
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "report.md")))
+            with open(os.path.join(out_dir, "results_foo.json"), encoding="utf-8") as f:
+                payload = json.load(f)
+            self.assertEqual(payload["tag"], "foo")
+            self.assertIn("per_char", payload["char_report"])
+
+    def test_main_without_tag_writes_default_file_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = self._write_min_manifest(tmp)
+            out_dir = os.path.join(tmp, "out")
+            self._run_main([], out_dir, manifest)
+            self.assertTrue(os.path.exists(os.path.join(out_dir, "results.json")))
+            self.assertTrue(os.path.exists(os.path.join(out_dir, "report.md")))
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "results_foo.json")))
 
 
 if __name__ == "__main__":
