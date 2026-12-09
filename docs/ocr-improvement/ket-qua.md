@@ -473,3 +473,16 @@ Trên cùng ba ảnh này, máy ảo không kém hơn desktop về CER trên ba 
 - Ảnh chụp: plugin ghi mỗi lần chụp vào thư mục cache. Mỗi lần chụp thành công xoá ảnh trước đó (best-effort); ảnh cuối cùng được xoá khi giải phóng nguồn.
 - Hiệu năng (chưa đo): plugin chuyển mọi khung hình sang Dart trước khi bộ giới hạn 6 khung/giây bỏ bớt, nên có thể giật trên máy thật.
 - Chưa kiểm chứng trên điện thoại thật: chất lượng ảnh chụp, thời gian dừng và bật lại luồng khi chụp, độ trễ quét và nóng máy.
+
+### Dịch
+
+- Gói `google_mlkit_translation` 1.0.3, thêm bằng `flutter pub add` (`pubspec.yaml`: `^1.0.3`). Gói này dùng cùng `google_mlkit_commons` 1.0.3 với `google_mlkit_text_recognition` và `google_mlkit_document_scanner`, nên không có xung đột phiên bản.
+- minSdk: gói khai báo `minSdk = 21` và thư viện `com.google.mlkit:translate:17.0.3` (đọc từ `android/build.gradle` của gói). App đặt `max(flutter.minSdkVersion, 21)`, nên cấu hình Gradle không đổi.
+- Kích thước mô hình: tài liệu gói không ghi kích thước. Con số "khoảng 30 MB" trong thông báo là chưa kiểm chứng.
+- Ngôn ngữ: hai hằng số `kTranslationSourceLanguage` (tiếng Việt) và `kTranslationTargetLanguage` (tiếng Anh) trong `lib/features/translation/data/ml_kit_text_translator.dart`. Đây là giả định A1, chưa được xác nhận.
+- Tải mô hình: `downloadModel` mặc định chỉ tải qua Wi-Fi trên Android (`isWifiRequired: true`; tài liệu gói ghi "enforced on Android only"). Khi máy chỉ có dữ liệu di động, lần dịch đầu có thể báo "Cần mạng lần đầu" dù máy có mạng. Cần người phụ trách quyết định có cho tải qua dữ liệu di động hay không.
+- Vòng đời: `MlKitTextTranslator` được tạo trong `HandwritingOcrDependencies.production()` và sống suốt vòng đời ứng dụng. `dispose()` chưa được gọi ở production, nên bộ dịch gốc không được đóng khi người dùng rời màn. Đây là điểm cần xử lý nếu bộ nhớ hoặc kết nối native trở thành vấn đề.
+- Công tắc dịch trên thẻ "Văn bản OCR gốc" của chế độ chụp nằm trong thẻ thu gọn: người dùng phải mở thẻ mới thấy công tắc và bản dịch.
+- Build: `flutter build apk --debug --split-per-abi --android-skip-build-dependency-validation` thành công (exit 0), ra `app-armeabi-v7a-debug.apk`, `app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`. Cờ bỏ qua làm Flutter không chạy `DependencyVersionChecker`, nên kiểm tra AGP và minSdk không được thực hiện trong lần build này. Không sửa Gradle/AGP.
+- Kiểm thử: `flutter test --no-pub` 219 test đạt, gồm 11 test quyết định của `MlKitTextTranslator` (qua điểm nối giả), 12 test trạng thái dịch và 14 widget test cho công tắc và bản dịch (màn quét và thẻ OCR gốc).
+- Chưa kiểm chứng trên điện thoại thật: plugin ML Kit thật (tải mô hình, dịch, báo lỗi mạng) chưa được chạy trên thiết bị. Kiểm tra thủ công ở Task 8.

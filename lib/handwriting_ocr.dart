@@ -21,3 +21,10 @@ export 'features/recognition/domain/photo_text_recognizer.dart'
     show PhotoSource, PhotoTextRecognizer;
 export 'features/spelling/domain/spelling_corrector.dart'
     show SpellingCorrector, SpellingSuggestion;
+export 'features/translation/domain/text_translator.dart'
+    show
+        TextTranslator,
+        TranslationFailed,
+        TranslationNeedsModelDownload,
+        TranslationOk,
+        TranslationResult;

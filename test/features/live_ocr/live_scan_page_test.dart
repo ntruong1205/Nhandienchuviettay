@@ -8,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nhandienchuviettay/features/live_ocr/domain/live_camera_source.dart';
 import 'package:nhandienchuviettay/features/live_ocr/presentation/live_scan_page.dart';
 import 'package:nhandienchuviettay/features/recognition/domain/photo_text_recognizer.dart';
+import 'package:nhandienchuviettay/features/translation/domain/text_translator.dart';
+
+import '../translation/fake_text_translator.dart';
 
 /// Nguồn camera giả: đẩy khung độ sáng thủ công, đếm chụp và giải phóng.
 ///
@@ -500,4 +503,181 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  group('dịch sang tiếng Anh', () {
+    late DateTime now;
+
+    setUp(() => now = DateTime(2026, 12, 9, 9));
+
+    Future<void> pumpLive(WidgetTester tester, {TextTranslator? translator}) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: LiveScanPage(
+            recognizer: recognizer,
+            cameraFactory: factory,
+            now: () => now,
+            translator: translator,
+          ),
+        ),
+      );
+    }
+
+    Finder switchTile() =>
+        find.widgetWithText(SwitchListTile, 'Dịch sang tiếng Anh');
+
+    Future<void> toggleTranslation(WidgetTester tester) async {
+      await tester.tap(switchTile());
+      await settle(tester);
+    }
+
+    testWidgets('không có translator: không có công tắc dịch', (tester) async {
+      recognizer.respond = (_) async => 'Em đi học';
+      await pumpLive(tester);
+      await pushStill(tester, cameras.single, 100, 4);
+
+      expect(recognizedText('Em đi học'), findsOneWidget);
+      expect(find.byType(SwitchListTile), findsNothing);
+      expect(find.text('Bản dịch'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'công tắc mặc định tắt; bật thì bản dịch hiện dưới văn bản gốc',
+      (tester) async {
+        recognizer.respond = (_) async => 'Em đi học';
+        final translator = FakeTextTranslator(
+          respond: (_) async => const TranslationOk('I go to school'),
+        );
+        await pumpLive(tester, translator: translator);
+        await pushStill(tester, cameras.single, 100, 4);
+
+        expect(tester.widget<SwitchListTile>(switchTile()).value, isFalse);
+        expect(find.text('I go to school'), findsNothing);
+
+        await toggleTranslation(tester);
+
+        expect(tester.widget<SwitchListTile>(switchTile()).value, isTrue);
+        expect(translator.calls, ['Em đi học']);
+        expect(find.text('Bản dịch'), findsOneWidget);
+        expect(find.text('I go to school'), findsOneWidget);
+        expect(recognizedText('Em đi học'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('I go to school')).dy,
+          greaterThan(tester.getTopLeft(recognizedText('Em đi học')).dy),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'văn bản đổi hai lần nhanh: chỉ hiện kết quả của lần mới nhất',
+      (tester) async {
+        recognizer.respond = (_) async => 'Câu một';
+        final translator = FakeTextTranslator();
+        await pumpLive(tester, translator: translator);
+        await pushStill(tester, cameras.single, 100, 4);
+        await toggleTranslation(tester);
+        expect(translator.calls, ['Câu một']);
+
+        now = now.add(const Duration(seconds: 2));
+        recognizer.respond = (_) async => 'Câu hai';
+        await pushStill(tester, cameras.single, 200, 4);
+        expect(translator.calls, ['Câu một', 'Câu hai']);
+
+        translator.complete(1, const TranslationOk('Second sentence'));
+        await settle(tester);
+        expect(find.text('Second sentence'), findsOneWidget);
+
+        // Kết quả của văn bản cũ đến muộn phải bị bỏ.
+        translator.complete(0, const TranslationOk('First sentence'));
+        await settle(tester);
+        expect(find.text('First sentence'), findsNothing);
+        expect(find.text('Second sentence'), findsOneWidget);
+        expect(recognizedText('Câu hai'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('cần tải mô hình: hiện dòng hướng dẫn, văn bản gốc vẫn hiện', (
+      tester,
+    ) async {
+      recognizer.respond = (_) async => 'Em đi học';
+      final translator = FakeTextTranslator(
+        respond: (_) async => const TranslationNeedsModelDownload(),
+      );
+      await pumpLive(tester, translator: translator);
+      await pushStill(tester, cameras.single, 100, 4);
+
+      await toggleTranslation(tester);
+
+      expect(
+        find.text('Cần mạng lần đầu để tải mô hình dịch (khoảng 30 MB).'),
+        findsOneWidget,
+      );
+      expect(recognizedText('Em đi học'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('dịch lỗi: hiện "Không dịch được.", văn bản gốc vẫn hiện', (
+      tester,
+    ) async {
+      recognizer.respond = (_) async => 'Em đi học';
+      final translator = FakeTextTranslator(
+        respond: (_) async => TranslationFailed(StateError('hỏng')),
+      );
+      await pumpLive(tester, translator: translator);
+      await pushStill(tester, cameras.single, 100, 4);
+
+      await toggleTranslation(tester);
+
+      expect(find.text('Không dịch được.'), findsOneWidget);
+      expect(recognizedText('Em đi học'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('chưa có chữ hoặc chữ rỗng: bật công tắc không gọi translate', (
+      tester,
+    ) async {
+      final translator = FakeTextTranslator(
+        respond: (text) async => TranslationOk('EN: $text'),
+      );
+      await pumpLive(tester, translator: translator);
+      await toggleTranslation(tester);
+      expect(translator.calls, isEmpty);
+
+      recognizer.respond = (_) async => '   ';
+      await pushStill(tester, cameras.single, 100, 4);
+
+      expect(translator.calls, isEmpty);
+      expect(find.text('Bản dịch'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tắt công tắc: bản dịch biến mất và không gọi translate nữa', (
+      tester,
+    ) async {
+      recognizer.respond = (_) async => 'Em đi học';
+      final translator = FakeTextTranslator(
+        respond: (text) async => TranslationOk('EN: $text'),
+      );
+      await pumpLive(tester, translator: translator);
+      await pushStill(tester, cameras.single, 100, 4);
+      await toggleTranslation(tester);
+      expect(find.text('EN: Em đi học'), findsOneWidget);
+
+      await toggleTranslation(tester);
+
+      expect(tester.widget<SwitchListTile>(switchTile()).value, isFalse);
+      expect(find.text('EN: Em đi học'), findsNothing);
+      expect(find.text('Bản dịch'), findsNothing);
+
+      now = now.add(const Duration(seconds: 2));
+      recognizer.respond = (_) async => 'Bạn là học sinh';
+      await pushStill(tester, cameras.single, 200, 4);
+
+      expect(recognizedText('Bạn là học sinh'), findsOneWidget);
+      expect(translator.calls, ['Em đi học']);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

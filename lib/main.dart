@@ -13,6 +13,7 @@ void main() {
       photos: dependencies.photos,
       recognizer: dependencies.recognizer,
       corrector: dependencies.corrector,
+      translator: dependencies.translator,
     ),
   );
 }

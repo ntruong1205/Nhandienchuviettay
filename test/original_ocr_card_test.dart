@@ -13,6 +13,9 @@ import 'package:nhandienchuviettay/app/widgets/original_ocr_card.dart';
 import 'package:nhandienchuviettay/features/live_ocr/domain/live_camera_source.dart';
 import 'package:nhandienchuviettay/features/recognition/domain/photo_text_recognizer.dart';
 import 'package:nhandienchuviettay/features/spelling/data/vietnamese_spelling_corrector.dart';
+import 'package:nhandienchuviettay/features/translation/domain/text_translator.dart';
+
+import 'features/translation/fake_text_translator.dart';
 
 void main() {
   late Directory tempDir;
@@ -301,6 +304,168 @@ void main() {
       },
     );
   });
+
+  group('OriginalOcrCard dịch sang tiếng Anh', () {
+    Future<void> pumpCard(
+      WidgetTester tester, {
+      required String text,
+      TextTranslator? translator,
+    }) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OriginalOcrCard(originalText: text, translator: translator),
+          ),
+        ),
+      );
+    }
+
+    Future<void> expandCard(WidgetTester tester) async {
+      await tester.tap(find.text('Văn bản OCR gốc'));
+      await tester.pumpAndSettle();
+    }
+
+    Finder switchTile() =>
+        find.widgetWithText(SwitchListTile, 'Dịch sang tiếng Anh');
+
+    Future<void> toggleTranslation(WidgetTester tester) async {
+      await tester.tap(switchTile());
+      await _flushMicrotasks(tester);
+    }
+
+    testWidgets('không có translator: không có công tắc dịch', (tester) async {
+      await pumpCard(tester, text: 'Em là học xinh.');
+      await expandCard(tester);
+
+      expect(find.byType(SwitchListTile), findsNothing);
+      expect(find.text('Dịch sang tiếng Anh'), findsNothing);
+      expect(_recognizedText('Em là học xinh.'), findsOneWidget);
+    });
+
+    testWidgets('bật công tắc: bản dịch hiện dưới văn bản OCR gốc', (
+      tester,
+    ) async {
+      final translator = FakeTextTranslator(
+        respond: (_) async => const TranslationOk('I am a student'),
+      );
+      await pumpCard(tester, text: 'Em là học xinh.', translator: translator);
+      await expandCard(tester);
+      expect(tester.widget<SwitchListTile>(switchTile()).value, isFalse);
+
+      await toggleTranslation(tester);
+
+      expect(translator.calls, ['Em là học xinh.']);
+      expect(find.text('Bản dịch'), findsOneWidget);
+      expect(find.text('I am a student'), findsOneWidget);
+      expect(_recognizedText('Em là học xinh.'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('I am a student')).dy,
+        greaterThan(tester.getTopLeft(_recognizedText('Em là học xinh.')).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'văn bản đổi hai lần nhanh: chỉ hiện kết quả của lần mới nhất',
+      (tester) async {
+        final translator = FakeTextTranslator();
+        await pumpCard(tester, text: 'Câu một', translator: translator);
+        await expandCard(tester);
+        await toggleTranslation(tester);
+        expect(translator.calls, ['Câu một']);
+
+        await pumpCard(tester, text: 'Câu hai', translator: translator);
+        expect(translator.calls, ['Câu một', 'Câu hai']);
+
+        translator.complete(1, const TranslationOk('Second sentence'));
+        await _flushMicrotasks(tester);
+        expect(find.text('Second sentence'), findsOneWidget);
+
+        translator.complete(0, const TranslationOk('First sentence'));
+        await _flushMicrotasks(tester);
+        expect(find.text('First sentence'), findsNothing);
+        expect(find.text('Second sentence'), findsOneWidget);
+        expect(_recognizedText('Câu hai'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('cần tải mô hình: hiện dòng hướng dẫn, văn bản gốc vẫn hiện', (
+      tester,
+    ) async {
+      final translator = FakeTextTranslator(
+        respond: (_) async => const TranslationNeedsModelDownload(),
+      );
+      await pumpCard(tester, text: 'Em là học xinh.', translator: translator);
+      await expandCard(tester);
+
+      await toggleTranslation(tester);
+
+      expect(
+        find.text('Cần mạng lần đầu để tải mô hình dịch (khoảng 30 MB).'),
+        findsOneWidget,
+      );
+      expect(_recognizedText('Em là học xinh.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('dịch lỗi: hiện "Không dịch được."', (tester) async {
+      final translator = FakeTextTranslator(
+        respond: (_) async => TranslationFailed(StateError('hỏng')),
+      );
+      await pumpCard(tester, text: 'Em là học xinh.', translator: translator);
+      await expandCard(tester);
+
+      await toggleTranslation(tester);
+
+      expect(find.text('Không dịch được.'), findsOneWidget);
+      expect(_recognizedText('Em là học xinh.'), findsOneWidget);
+    });
+
+    testWidgets('văn bản rỗng: bật công tắc không gọi translate', (
+      tester,
+    ) async {
+      final translator = FakeTextTranslator(
+        respond: (text) async => TranslationOk('EN: $text'),
+      );
+      await pumpCard(tester, text: '   ', translator: translator);
+      await expandCard(tester);
+
+      await toggleTranslation(tester);
+
+      expect(translator.calls, isEmpty);
+      expect(find.text('Bản dịch'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tắt công tắc: bản dịch biến mất và không gọi translate nữa', (
+      tester,
+    ) async {
+      final translator = FakeTextTranslator(
+        respond: (text) async => TranslationOk('EN: $text'),
+      );
+      await pumpCard(tester, text: 'Em là học xinh.', translator: translator);
+      await expandCard(tester);
+      await toggleTranslation(tester);
+      expect(find.text('EN: Em là học xinh.'), findsOneWidget);
+
+      await toggleTranslation(tester);
+
+      expect(tester.widget<SwitchListTile>(switchTile()).value, isFalse);
+      expect(find.text('EN: Em là học xinh.'), findsNothing);
+      expect(find.text('Bản dịch'), findsNothing);
+
+      await pumpCard(tester, text: 'Bạn là học sinh', translator: translator);
+      expect(translator.calls, ['Em là học xinh.']);
+      expect(_recognizedText('Bạn là học sinh'), findsOneWidget);
+    });
+  });
+}
+
+/// Nhường event loop thật rồi dựng lại khung hình, để các Future đã hoàn tất được xử lý.
+Future<void> _flushMicrotasks(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  await tester.pump();
 }
 
 /// Thẻ đang mở hay thu gọn: ExpansionTile chỉ dựng nội dung khi đã mở (chưa thu hẳn).

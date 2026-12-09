@@ -5,6 +5,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../recognition/domain/photo_text_recognizer.dart';
+import '../../translation/application/translation_session.dart';
+import '../../translation/domain/text_translator.dart';
+import '../../translation/presentation/translation_views.dart';
 import '../application/live_ocr_controller.dart';
 import '../data/camera_live_source.dart';
 import '../domain/live_camera_source.dart';
@@ -13,15 +16,20 @@ import '../domain/live_camera_source.dart';
 /// Trả `null` khi người dùng quay lại mà không chọn.
 ///
 /// [cameraFactory] mặc định dựng [CameraLiveSource]; test truyền nguồn giả.
+/// [translator] nếu có thì màn hiện công tắc "Dịch sang tiếng Anh"; null thì không hiện.
 Future<String?> showLiveScanPage(
   BuildContext context, {
   required PhotoTextRecognizer recognizer,
   LiveCameraSource Function()? cameraFactory,
+  TextTranslator? translator,
 }) {
   return Navigator.of(context).push<String>(
     MaterialPageRoute<String>(
-      builder: (_) =>
-          LiveScanPage(recognizer: recognizer, cameraFactory: cameraFactory),
+      builder: (_) => LiveScanPage(
+        recognizer: recognizer,
+        cameraFactory: cameraFactory,
+        translator: translator,
+      ),
     ),
   );
 }
@@ -31,6 +39,7 @@ class LiveScanPage extends StatefulWidget {
   const LiveScanPage({
     required this.recognizer,
     this.cameraFactory,
+    this.translator,
     @visibleForTesting this.now,
     super.key,
   });
@@ -38,6 +47,9 @@ class LiveScanPage extends StatefulWidget {
   final PhotoTextRecognizer recognizer;
 
   final LiveCameraSource Function()? cameraFactory;
+
+  /// Bộ dịch cho công tắc "Dịch sang tiếng Anh"; null thì màn không có công tắc.
+  final TextTranslator? translator;
 
   /// Đồng hồ của controller, chỉ để test điều khiển khoảng cách giữa các lần quét.
   @visibleForTesting
@@ -60,9 +72,16 @@ final class _LiveScanPageState extends State<LiveScanPage>
   bool _reopening = false;
   bool _closed = false;
 
+  /// Công tắc dịch và kết quả dịch của văn bản đang hiện; null khi không có translator.
+  TranslationSession? _translation;
+
   @override
   void initState() {
     super.initState();
+    final translator = widget.translator;
+    if (translator != null) {
+      _translation = TranslationSession(translator: translator);
+    }
     WidgetsBinding.instance.addObserver(this);
     _openCamera();
   }
@@ -71,6 +90,7 @@ final class _LiveScanPageState extends State<LiveScanPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _closed = true;
+    _translation?.dispose();
     unawaited(_release());
     super.dispose();
   }
@@ -181,6 +201,7 @@ final class _LiveScanPageState extends State<LiveScanPage>
   }
 
   void _onControllerChanged() {
+    _translation?.textChanged(_controller?.text ?? '');
     if (mounted && !_closed) setState(() {});
   }
 
@@ -217,6 +238,7 @@ final class _LiveScanPageState extends State<LiveScanPage>
     final text = controller?.text ?? '';
     final hasText = text.trim().isNotEmpty;
     final camera = _camera;
+    final translation = _translation;
     final theme = Theme.of(context);
     return Column(
       children: [
@@ -251,15 +273,29 @@ final class _LiveScanPageState extends State<LiveScanPage>
                   color: const Color(0xFFD1D5DB),
                 ),
               ),
+              if (translation != null)
+                TranslationSwitch(session: translation, color: Colors.white),
               const SizedBox(height: 8),
               if (hasText)
                 Flexible(
                   child: SingleChildScrollView(
-                    child: SelectableText(
-                      text,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: Colors.white,
-                      ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SelectableText(
+                          text,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: Colors.white,
+                          ),
+                        ),
+                        if (translation != null)
+                          TranslationResultView(
+                            session: translation,
+                            color: Colors.white,
+                            mutedColor: const Color(0xFFD1D5DB),
+                          ),
+                      ],
                     ),
                   ),
                 ),

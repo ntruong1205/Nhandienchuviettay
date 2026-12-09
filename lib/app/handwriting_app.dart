@@ -7,6 +7,7 @@ import '../features/recognition/domain/photo_text_recognizer.dart';
 import '../features/spelling/application/spelling_session_controller.dart';
 import '../features/spelling/data/hybrid_offline_spelling_corrector.dart';
 import '../features/spelling/domain/spelling_corrector.dart';
+import '../features/translation/domain/text_translator.dart';
 import 'spelling_text_editing_controller.dart';
 import 'theme/app_theme.dart';
 import 'widgets/active_suggestion_bar.dart';
@@ -21,12 +22,14 @@ class HandwritingApp extends StatelessWidget {
     required this.photos,
     required this.recognizer,
     required this.corrector,
+    this.translator,
     super.key,
   });
 
   final PhotoSource photos;
   final PhotoTextRecognizer recognizer;
   final SpellingCorrector corrector;
+  final TextTranslator? translator;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +40,7 @@ class HandwritingApp extends StatelessWidget {
         photos: photos,
         recognizer: recognizer,
         corrector: corrector,
+        translator: translator,
       ),
     );
   }
@@ -51,6 +55,7 @@ class HandwritingOcrPage extends StatefulWidget {
     required this.recognizer,
     required this.corrector,
     this.liveCameraFactory,
+    this.translator,
     super.key,
   });
 
@@ -60,6 +65,9 @@ class HandwritingOcrPage extends StatefulWidget {
 
   /// Nguồn camera của màn quét trực tiếp; để null thì dùng camera thật. Chỉ dùng cho test.
   final LiveCameraSource Function()? liveCameraFactory;
+
+  /// Bộ dịch cho công tắc "Dịch sang tiếng Anh" ở màn quét và ở thẻ văn bản gốc; null thì không có công tắc.
+  final TextTranslator? translator;
 
   @override
   State<HandwritingOcrPage> createState() => _HandwritingOcrPageState();
@@ -221,6 +229,7 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
       context,
       recognizer: widget.recognizer,
       cameraFactory: widget.liveCameraFactory,
+      translator: widget.translator,
     );
     if (!mounted || text == null || text.trim().isEmpty) return;
     await _applyRecognizedText(text);
@@ -425,7 +434,11 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
               ],
               if (_original case final original?) ...[
                 const SizedBox(height: 12),
-                OriginalOcrCard(originalText: original, imagePath: _photoPath),
+                OriginalOcrCard(
+                  originalText: original,
+                  imagePath: _photoPath,
+                  translator: widget.translator,
+                ),
               ],
             ],
           ),

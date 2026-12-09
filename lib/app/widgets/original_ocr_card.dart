@@ -2,12 +2,16 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../features/translation/application/translation_session.dart';
+import '../../features/translation/domain/text_translator.dart';
+import '../../features/translation/presentation/translation_views.dart';
 import '../theme/app_theme.dart';
 
-final class OriginalOcrCard extends StatelessWidget {
+final class OriginalOcrCard extends StatefulWidget {
   const OriginalOcrCard({
     required this.originalText,
     this.imagePath,
+    this.translator,
     super.key,
   });
 
@@ -16,10 +20,54 @@ final class OriginalOcrCard extends StatelessWidget {
   /// Ảnh vừa chụp để hiện thu nhỏ bên cạnh văn bản. Null (chế độ quét trực tiếp) thì không hiện ảnh.
   final String? imagePath;
 
+  /// Bộ dịch cho công tắc "Dịch sang tiếng Anh" (dịch [originalText], không dịch bản đã sửa); null thì không có công tắc.
+  final TextTranslator? translator;
+
+  @override
+  State<OriginalOcrCard> createState() => _OriginalOcrCardState();
+}
+
+final class _OriginalOcrCardState extends State<OriginalOcrCard> {
+  TranslationSession? _translation;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachTranslation();
+  }
+
+  @override
+  void didUpdateWidget(OriginalOcrCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.translator, widget.translator)) {
+      _translation?.dispose();
+      _attachTranslation();
+    } else {
+      _translation?.textChanged(widget.originalText);
+    }
+  }
+
+  @override
+  void dispose() {
+    _translation?.dispose();
+    super.dispose();
+  }
+
+  void _attachTranslation() {
+    final translator = widget.translator;
+    if (translator == null) {
+      _translation = null;
+      return;
+    }
+    _translation = TranslationSession(translator: translator)
+      ..textChanged(widget.originalText);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = SpellingThemeColors.of(context);
-    final path = imagePath;
+    final path = widget.imagePath;
+    final translation = _translation;
 
     return Card.outlined(
       color: Colors.white,
@@ -38,10 +86,14 @@ final class OriginalOcrCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
             ),
             child: SelectableText(
-              originalText,
+              widget.originalText,
               style: AppTheme.editorTextStyle.copyWith(fontSize: 15),
             ),
           ),
+          if (translation != null) ...[
+            TranslationSwitch(session: translation),
+            TranslationResultView(session: translation),
+          ],
         ],
       ),
     );

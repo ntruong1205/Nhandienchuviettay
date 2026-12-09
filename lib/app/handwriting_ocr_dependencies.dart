@@ -13,6 +13,8 @@ import '../features/spelling/data/onnx_spelling_corrector.dart';
 import '../features/spelling/data/onnx_spelling_engine.dart';
 import '../features/spelling/data/vietnamese_spelling_corrector.dart';
 import '../features/spelling/domain/spelling_corrector.dart';
+import '../features/translation/data/ml_kit_text_translator.dart';
+import '../features/translation/domain/text_translator.dart';
 
 /// The collaborators [HandwritingOcrPage] needs.
 final class HandwritingOcrDependencies {
@@ -20,12 +22,14 @@ final class HandwritingOcrDependencies {
     required this.photos,
     required this.recognizer,
     required this.corrector,
+    this.translator,
   });
 
   /// Builds the dependencies used by the production app.
   ///
   /// [options] defaults to [OcrPipelineOptions.fromEnvironment], so the
-  /// `OCR_*` `--dart-define` switches keep working.
+  /// `OCR_*` `--dart-define` switches keep working. The translator is the
+  /// on-device ML Kit one (Vietnamese to English); its model downloads on first use.
   factory HandwritingOcrDependencies.production({OcrPipelineOptions? options}) {
     return HandwritingOcrDependencies(
       photos: DocumentScannerPhotoSource(fallback: ImagePickerPhotoSource()),
@@ -41,12 +45,16 @@ final class HandwritingOcrDependencies {
           runtime: FlutterOnnxSpellingRuntime(),
         ),
       ),
+      translator: MlKitTextTranslator(),
     );
   }
 
   final PhotoSource photos;
   final PhotoTextRecognizer recognizer;
   final SpellingCorrector corrector;
+
+  /// Bộ dịch tùy chọn; null thì không có công tắc dịch.
+  final TextTranslator? translator;
 }
 
 /// Builds the app's VietOCR recognizer with the given pipeline options.
