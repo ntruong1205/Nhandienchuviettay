@@ -369,33 +369,52 @@ python -c "import numpy as np, onnxruntime as ort; d=ort.InferenceSession('asset
 
 ## Emulator
 
-Ngày: 09/12/2026. Nhánh `feat/ocr-07-cai-thien-nhan-dien`. Lệnh: `flutter test integration_test --no-pub -d emulator-5554`. Mã kiểm thử: `integration_test/ocr_pipeline_test.dart`.
+Ngày: 09/12/2026. Nhánh `feat/ocr-07-cai-thien-nhan-dien`. Mã kiểm thử: `integration_test/ocr_pipeline_test.dart`. Lệnh chạy: `flutter test integration_test --no-pub -d emulator-5554`.
 
-**Không đại diện cho điện thoại thật.** Máy ảo x86_64 chạy ONNX Runtime trên CPU, thời gian dưới đây chỉ có tính định hướng và chỉ là một lần chạy (n = 1, chưa có lượt khởi động nóng).
+**Không đại diện cho điện thoại thật.** Máy ảo x86_64 chạy ONNX Runtime trên CPU, và số thời gian dưới đây chỉ là vài lần chạy, mang tính định hướng.
 
-- Máy ảo: AVD `trananhquan_api36`, Android 16 (API 36), ABI `x86_64` (image google_apis, `sdk_gphone64_x86_64`). Máy không có AVD arm64 nên không thử được ABI arm64.
-- Khởi động: `flutter emulators --launch trananhquan_api36`, `sys.boot_completed=1` sau khoảng 140 s.
-- Lỗi cài đặt gặp phải: lần cài đầu (`flutter test` và `adb install`) thất bại. `pm install` báo `NullPointerException` tại `StorageManager.getVolumes()` trong system server của máy ảo, và dung lượng `/data` còn trống (4.7 GB). Đây là lỗi phía máy ảo, không phải lỗi của ứng dụng. Khởi động lại máy ảo (`adb reboot`, khoảng 70 s) rồi cài được APK. Không sửa code sản phẩm. Lần chạy đầu này không chạy test nào.
-- Kết quả sau khi khởi động lại: `All tests passed!` (4/4 test, gồm `computeCer` và ảnh trắng). Tổng thời gian `flutter test` 3 phút 42 giây, trong đó build APK debug 109 s và cài 25 s.
+### Máy ảo
 
-| Ảnh | Wall-clock | CER (so với `expected.json`) | `[VietOcrMetrics]` total / lines / steps |
+- AVD `trananhquan_api36`, Android 16 (API 36), ABI `x86_64`, image google_apis (theo ghi chép của người chạy). Máy này không có AVD arm64 nên không thử được arm64.
+- Khởi động: `sys.boot_completed=1` sau khoảng 140 s (theo ghi chép của người chạy).
+
+### Sự cố cài đặt (lần chạy 1)
+
+- Lần chạy đầu thất bại ở bước cài APK. Log chỉ có dòng `adb.exe: failed to install ...:` với lý do rỗng. Theo ghi chép của người chạy, `pm install` báo `NullPointerException` tại `StorageManager.getVolumes()` trong system server của máy ảo, và `/data` còn trống 4.7 GB. Đây là lỗi của máy ảo, không phải của ứng dụng.
+- Khởi động lại máy ảo (`adb reboot`, khoảng 70 s theo ghi chép của người chạy) rồi cài được. Không sửa code sản phẩm. Lần chạy đầu không chạy test nào.
+
+### Kết quả
+
+- Lần chạy 4 (`task-7-run4.log`): `All tests passed!`, 6 test (kiểm tra danh sách fixture, 3 fixture, `computeCer`, ảnh trắng), `real 2m6.853s`.
+- Lần chạy 3 (`task-7-run3.log`, trước khi nới `sessionInitTimeout`): fixture `clear` thất bại vì nạp encoder vượt 20 s (`TimeoutException after 0:00:20.000000`). Hai fixture còn lại và ảnh trắng vẫn qua. CER của run 3 giống run 4.
+
+| Ảnh | Wall-clock | CER | `[VietOcrMetrics]` total / lines / steps |
 | --- | ---: | ---: | --- |
-| `clear.png` | 24 829 ms | 20.00% | 24 800 ms / 1 / 49 |
-| `tilt_3.png` | 11 526 ms | 31.73% | 11 472 ms / 3 / 137 |
-| `long_line.png` | 9 120 ms | 1.21% | 9 120 ms / 1 / 168 |
-| trắng 512×256 (sinh trong test) | không đo riêng | `''` (không ném lỗi) | 260 ms / 0 / 0 |
+| `clear.png` | 23 775 ms | 20.00% | 23 763 ms / 1 / 49 |
+| `tilt_3.png` | 5 967 ms | 31.73% | 5 956 ms / 3 / 137 |
+| `long_line.png` | 8 253 ms | 1.21% | 8 253 ms / 1 / 168 |
+| trắng 512×256 (sinh trong test) | không đo riêng | `''`, không ném lỗi | 273 ms / 0 / 0 |
 
-Dòng log nguyên văn:
+Dòng log nguyên văn (run 4):
 
 ```
-[VietOcrMetrics] total=24800ms pre=2528ms det=2924ms box=372ms enc=599ms dec=3107ms rec=18970ms lines=1 steps=49 fallback=false
-[VietOcrMetrics] total=11472ms pre=535ms det=253ms box=22ms enc=1381ms dec=9241ms rec=10660ms lines=3 steps=137 fallback=false
-[VietOcrMetrics] total=9120ms pre=246ms det=64ms box=0ms enc=1119ms dec=7641ms rec=8808ms lines=1 steps=168 fallback=false
-[VietOcrMetrics] total=260ms pre=129ms det=129ms box=1ms enc=0ms dec=0ms rec=0ms lines=0 steps=0 fallback=false
+[VietOcrMetrics] total=23763ms pre=3055ms det=1994ms box=437ms enc=524ms dec=2457ms rec=18275ms lines=1 steps=49 fallback=false
+[VietOcrMetrics] total=5956ms pre=293ms det=74ms box=10ms enc=607ms dec=4944ms rec=5579ms lines=3 steps=137 fallback=false
+[VietOcrMetrics] total=8253ms pre=134ms det=47ms box=0ms enc=1030ms dec=7002ms rec=8070ms lines=1 steps=168 fallback=false
+[VietOcrMetrics] total=273ms pre=132ms det=139ms box=1ms enc=0ms dec=0ms rec=0ms lines=0 steps=0 fallback=false
 ```
 
-Ghi chú:
-- Ảnh `clear` là lượt đầu của phiên, nên thời gian có thể gồm chi phí khởi tạo phiên ONNX. Log hiện tại không tách riêng được phần này.
-- CER trong bảng là số đo nhanh trên ba fixture, không thay thế benchmark desktop. Ngưỡng của test là 0.5 và chỉ dùng để bắt hỏng hóc lớn.
-- Cấu hình: `OcrPipelineOptions()` mặc định (`deskew=false`, `maxLineAspect=16`, `beamWidth=1`), `useIsolate` bật, không có fallback ML Kit (lỗi được ném ra thay vì bị che).
-- Asset: `test/fixtures/ocr/` được khai báo trong `pubspec.yaml` chỉ để `rootBundle` đọc được ảnh và `expected.json` trên thiết bị. Bản APK release cũng sẽ chứa khoảng 130 KB dữ liệu này.
+### Kết quả và giới hạn
+
+- `clear`: đầu ra bị CẮT, "Hôm nay trời mưa nhỏ, em mang theo áo khoác và ô", thiếu "đi học sớm.", 49 bước giải mã. CER 20.00% = 12 phép sửa / 60 ký tự. Pipeline Python trên desktop cho đúng chuỗi cắt này với 49 bước. Vì vậy đây là điểm yếu dừng sớm (early-`<eos>`) đã biết (xem các ghi chú early-`<eos>` trong mục Beam search, khoảng dòng 344), không phải hồi quy của Dart hay của máy ảo.
+- `long_line`: chữ đầu ra giống hệt desktop. Trên máy ảo 168 bước, desktop 169 bước.
+- `tilt_3`: đầu ra DÀI QUÁ: 136 ký tự so với 104 trên desktop. Có 3 dòng trên máy ảo, với "lúa xanh mướt và" lặp qua chỗ ngắt dòng, còn desktop Python cho 2 dòng. Đây là kiểu lỗi khác, phù hợp với khoảng lệch khoảng 3 px giữa bộ cắt/resampler của Dart và Python. Chưa điều tra thêm.
+- Các ảnh này là chữ in (typeset), dùng font `Candara` (tên font, không phải tên người viết). Không phải chữ viết tay.
+- CER trên đây (20%, 31.73%, 1.21%) cao hơn nhiều so với CER micro 1.64% của `clear` trên bộ desktop. Đây là bộ ảnh khác, và `clear` ở đây là một ca bị cắt cụt. Các số này không đại diện cho chữ viết tay hay điện thoại.
+- CER trong test là hàm `computeCer` riêng của file test (Levenshtein theo rune, NFC, cắt và gộp khoảng trắng). Hàm này KHÁC `tools/ocr_metrics.py`: không chuẩn hóa kiểu đặt dấu thanh cũ/mới, và khi tham chiếu rỗng thì trả về số phép sửa.
+- Test đặt `sessionInitTimeout` 2 phút thay cho mặc định 20 s của sản phẩm. Lý do: lần nạp encoder đầu tiên trên máy ảo đã vượt 20 s ở run 3. Đây là cấu hình của test, không phải thay đổi sản phẩm.
+
+### Vì sao ảnh được khai báo làm asset
+
+- Test chạy bên trong ứng dụng trên máy ảo, nên ảnh và `expected.json` phải nằm trong bundle để `rootBundle` đọc được. Cách khác là `adb push` vào bộ nhớ của app rồi đọc theo đường dẫn file. Cách này cần đường dẫn lưu trữ và quyền truy cập, và chưa được thử.
+- `rootBundle` qua tham số `readFileBytes` là cách chuẩn của Flutter. Chi phí: khoảng 129 KB (128 598 byte) có trong mọi bản build, kể cả release. Người review cần quyết định có chuyển khai báo này sang một flavor chỉ dành cho debug hay không.
