@@ -82,8 +82,10 @@ void main() {
       VietOcrOnnxRuntime,
       OcrTimingSnapshot,
       SerializedPhotoTextRecognizer,
+      LiveCameraSource,
+      LumaFrame,
     ];
-    expect(exported, hasLength(12));
+    expect(exported, hasLength(14));
 
     final VietOcrOnnxRuntime runtime = _FakeOnnxRuntime();
     void sink(OcrTimingSnapshot snapshot) {}

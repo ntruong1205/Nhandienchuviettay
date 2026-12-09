@@ -64,7 +64,7 @@ class HandwritingOcrPage extends StatefulWidget {
   final PhotoTextRecognizer recognizer;
   final SpellingCorrector corrector;
 
-  /// Nguồn camera của màn quét trực tiếp; để null thì dùng camera thật. Chỉ dùng cho test.
+  /// Nguồn camera của màn quét trực tiếp; để null thì dùng camera thật. Chủ yếu dùng cho test.
   final LiveCameraSource Function()? liveCameraFactory;
 
   /// Bộ dịch cho công tắc "Dịch sang tiếng Anh" ở màn quét và ở thẻ văn bản gốc; null thì không có công tắc.

@@ -80,6 +80,44 @@ void main() {
     );
   });
 
+  group('recordCapture', () {
+    test(
+      'đã giải phóng trong lúc chờ chụp: xoá ảnh vừa chụp, ném StateError',
+      () async {
+        final dir = Directory.systemTemp.createTempSync(
+          'live_ocr_capture_test_',
+        );
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final file = File('${dir.path}/anh.jpg')..writeAsBytesSync([1, 2, 3]);
+        final source = CameraLiveSource();
+        await source.dispose();
+
+        await expectLater(source.recordCapture(file.path), throwsStateError);
+
+        expect(file.existsSync(), isFalse);
+      },
+    );
+
+    test(
+      'chưa giải phóng: giữ ảnh vừa chụp, và dispose sau đó xoá ảnh đó',
+      () async {
+        final dir = Directory.systemTemp.createTempSync(
+          'live_ocr_capture_test_',
+        );
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final file = File('${dir.path}/anh.jpg')..writeAsBytesSync([1, 2, 3]);
+        final source = CameraLiveSource();
+
+        final path = await source.recordCapture(file.path);
+
+        expect(path, file.path);
+        expect(file.existsSync(), isTrue);
+        await source.dispose();
+        expect(file.existsSync(), isFalse);
+      },
+    );
+  });
+
   group('deleteCaptureQuietly', () {
     test('xoá tệp ảnh đã chụp', () async {
       final dir = Directory.systemTemp.createTempSync('live_ocr_capture_test_');

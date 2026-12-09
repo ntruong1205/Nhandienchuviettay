@@ -175,18 +175,29 @@ final class CameraLiveSource implements LiveCameraSource, LiveCameraOpening {
     }
     try {
       final file = await controller.takePicture();
-      final previous = _lastCapturePath;
-      _lastCapturePath = file.path;
-      // Controller chỉ có một lần quét tại một thời điểm, nên ảnh trước đã được đọc xong.
-      if (previous != null && previous != file.path) {
-        await deleteCaptureQuietly(previous);
-      }
-      return file.path;
+      return await recordCapture(file.path);
     } finally {
       if (wasStreaming) {
         await _restartStream(controller);
       }
     }
+  }
+
+  /// Ghi nhận ảnh vừa chụp xong. Nếu nguồn đã giải phóng trong lúc chờ [takePicture] thì xoá
+  /// ảnh đó (không để JPEG bị rò rỉ) và ném [StateError]; không ghi đường dẫn sau khi giải phóng.
+  @visibleForTesting
+  Future<String> recordCapture(String path) async {
+    if (_disposed) {
+      await deleteCaptureQuietly(path);
+      throw StateError('Camera đã giải phóng trong lúc chụp.');
+    }
+    final previous = _lastCapturePath;
+    _lastCapturePath = path;
+    // Controller chỉ có một lần quét tại một thời điểm, nên ảnh trước đã được đọc xong.
+    if (previous != null && previous != path) {
+      await deleteCaptureQuietly(previous);
+    }
+    return path;
   }
 
   Future<void> _restartStream(CameraController controller) async {

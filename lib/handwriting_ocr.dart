@@ -7,6 +7,8 @@ library;
 
 export 'app/handwriting_app.dart' show HandwritingOcrPage;
 export 'app/handwriting_ocr_dependencies.dart' show HandwritingOcrDependencies;
+export 'features/live_ocr/domain/live_camera_source.dart'
+    show LiveCameraSource, LumaFrame;
 export 'features/recognition/data/ml_kit_photo_text_recognizer.dart'
     show MlKitPhotoTextRecognizer;
 export 'features/recognition/data/ocr_pipeline_options.dart'
