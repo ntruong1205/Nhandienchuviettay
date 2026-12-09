@@ -34,7 +34,7 @@ void main() {
       },
     );
 
-    test('chênh lớn hơn hoặc bằng ngưỡng đặt lại bộ đếm', () {
+    test('chênh 100 (lớn hơn ngưỡng 6.0 một khoảng lớn) đặt lại bộ đếm', () {
       final detector = FrameStabilityDetector();
       for (var i = 0; i < 4; i++) {
         detector.addFrame(frameOf(100));
@@ -98,6 +98,19 @@ void main() {
   });
 
   group('FrameStabilityDetector.changedSinceCapture', () {
+    test('markCaptured() khi chưa có khung nào bị bỏ qua, changedSinceCapture vẫn true đến lần markCaptured() có khung', () {
+      final detector = FrameStabilityDetector();
+      detector.markCaptured(); // chưa có khung: không có mốc để so sánh
+      expect(detector.changedSinceCapture, isTrue);
+
+      detector.addFrame(frameOf(100));
+      expect(detector.changedSinceCapture, isTrue, reason: 'vẫn chưa có mốc');
+
+      detector.markCaptured(); // lần này có khung: mốc là khung 100
+      detector.addFrame(frameOf(100));
+      expect(detector.changedSinceCapture, isFalse);
+    });
+
     test('true trước markCaptured() đầu tiên, kể cả khi chưa có khung nào', () {
       final detector = FrameStabilityDetector();
       expect(detector.changedSinceCapture, isTrue);
@@ -215,5 +228,44 @@ void main() {
         );
       },
     );
+
+    test('kích thước không chia hết 32 (100×75, rowStride 104): 1024 byte, đọc trong biên, đệm không được đọc', () {
+      const width = 100;
+      const height = 75;
+      const stride = 104;
+      // Độ dài tối thiểu đúng bằng phần cần đọc; phần đệm để 0.
+      final plane = Uint8List(stride * (height - 1) + width);
+      for (var y = 0; y < height; y++) {
+        for (var x = 0; x < width; x++) {
+          plane[y * stride + x] = 77;
+        }
+      }
+
+      final result = FrameStabilityDetector.downsampleLuma(
+        plane,
+        width,
+        height,
+        stride,
+      );
+
+      expect(result.length, lumaFrameLength);
+      expect(result.every((v) => v == 77), isTrue);
+    });
+
+    test('ô 2×2 có 0,0,0,255 cho 64: lấy trung bình rồi làm tròn nửa lên, (tổng + n/2) ~/ n = (255 + 2) ~/ 4', () {
+      const size = 64;
+      final plane = Uint8List(size * size);
+      plane[size + 1] = 255; // điểm (1,1); các điểm (0,0), (1,0), (0,1) bằng 0
+
+      final result = FrameStabilityDetector.downsampleLuma(
+        plane,
+        size,
+        size,
+        size,
+      );
+
+      expect(result[0], 64);
+      expect(result[1], 0, reason: 'ô kế bên không chứa 255');
+    });
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../domain/live_camera_source.dart';
@@ -24,7 +25,6 @@ final class FrameStabilityDetector {
 
   Uint8List? _current;
   Uint8List? _captured;
-  bool _hasCaptured = false;
   int _stableRun = 0;
 
   /// Nạp khung hình mới. Khung được sao chép, nên bên gọi được tái sử dụng bộ đệm.
@@ -45,9 +45,9 @@ final class FrameStabilityDetector {
   /// True khi có đủ [requiredStableFrames] chênh liên tiếp dưới [stableThreshold].
   bool get isStable => _stableRun >= requiredStableFrames;
 
-  /// True trước lần [markCaptured] đầu tiên. Sau đó so khung hiện tại với khung lúc chụp.
+  /// True cho tới khi có mốc chụp (một [markCaptured] thực sự đã ghi nhận khung).
+  /// Khi đã có mốc, so khung hiện tại với khung lúc chụp và true nếu chênh vượt [changedThreshold].
   bool get changedSinceCapture {
-    if (!_hasCaptured) return true;
     final captured = _captured;
     final current = _current;
     if (captured == null || current == null) return true;
@@ -55,13 +55,21 @@ final class FrameStabilityDetector {
   }
 
   /// Ghi nhận khung hiện tại làm mốc cảnh đã chụp.
+  ///
+  /// Nếu chưa có khung nào thì lời gọi bị bỏ qua: không có mốc để so sánh,
+  /// [changedSinceCapture] vẫn true cho tới khi một lần [markCaptured] có khung.
   void markCaptured() {
-    _hasCaptured = true;
-    _captured = _current;
+    final current = _current;
+    if (current == null) return;
+    _captured = current;
   }
 
-  /// Thu khung độ sáng [yPlane] (hàng cách nhau [rowStride] byte) về 32 × 32 điểm.
-  /// Mỗi ô lấy trung bình các điểm nguồn nằm trong ô đó.
+  /// Thu khung độ sáng [yPlane] về 32 × 32 điểm. Mỗi ô lấy trung bình các điểm
+  /// nguồn nằm trong ô đó, làm tròn nửa lên: (tổng + n ~/ 2) ~/ n.
+  ///
+  /// Giả định [yPlane] là mặt phẳng Y của YUV420 với pixelStride = 1: mỗi byte là
+  /// một điểm sáng, và [rowStride] là bước nhảy giữa các hàng. Không truyền
+  /// mặt phẳng UV hoặc dữ liệu xen kẽ.
   static Uint8List downsampleLuma(
     Uint8List yPlane,
     int width,
@@ -90,10 +98,10 @@ final class FrameStabilityDetector {
     final out = Uint8List(lumaFrameLength);
     for (var gy = 0; gy < lumaFrameSide; gy++) {
       final y0 = gy * height ~/ lumaFrameSide;
-      final y1 = _max(y0 + 1, (gy + 1) * height ~/ lumaFrameSide);
+      final y1 = math.max(y0 + 1, (gy + 1) * height ~/ lumaFrameSide);
       for (var gx = 0; gx < lumaFrameSide; gx++) {
         final x0 = gx * width ~/ lumaFrameSide;
-        final x1 = _max(x0 + 1, (gx + 1) * width ~/ lumaFrameSide);
+        final x1 = math.max(x0 + 1, (gx + 1) * width ~/ lumaFrameSide);
         var sum = 0;
         var count = 0;
         for (var y = y0; y < y1; y++) {
@@ -126,6 +134,4 @@ final class FrameStabilityDetector {
       );
     }
   }
-
-  static int _max(int a, int b) => a > b ? a : b;
 }

@@ -17,12 +17,17 @@ class FakeCamera implements LiveCameraSource {
   int disposeCount = 0;
   Object? captureError;
 
+  /// Nếu đặt, capture() chờ completer này trước khi trả về.
+  Completer<String>? captureGate;
+
   @override
   Stream<LumaFrame> get frames => _frames.stream;
 
   bool get hasFrameListener => _frames.hasListener;
 
   void push(int value) => _frames.add(frameOf(value));
+
+  void pushFrame(LumaFrame frame) => _frames.add(frame);
 
   void pushError(Object error) => _frames.addError(error);
 
@@ -31,6 +36,8 @@ class FakeCamera implements LiveCameraSource {
     captureCount++;
     final error = captureError;
     if (error != null) throw error;
+    final gate = captureGate;
+    if (gate != null) await gate.future;
     return 'anh-$captureCount.jpg';
   }
 
@@ -372,6 +379,141 @@ void main() {
     expect(controller.status, LiveOcrStatus.error);
     expect(controller.error, isA<StateError>());
     expect(controller.text, '');
+    await controller.disposeController();
+  });
+
+  test('dispose lúc đang chờ capture: khi capture xong không gọi recognize và không notify', () async {
+    final captureGate = Completer<String>();
+    camera.captureGate = captureGate;
+    final controller = buildController(camera, recognizer, clock)..start();
+    await pushN(camera, 10, 4);
+    expect(camera.captureCount, 1);
+    expect(controller.status, LiveOcrStatus.reading);
+
+    var notifications = 0;
+    controller.addListener(() => notifications++);
+    await controller.disposeController();
+    final before = notifications;
+
+    captureGate.complete('anh-gate.jpg');
+    await settle();
+
+    expect(
+      recognizer.paths,
+      isEmpty,
+      reason: 'không OCR trên camera đã giải phóng',
+    );
+    expect(notifications, before);
+    expect(controller.text, '');
+  });
+
+  test('dispose() một mình huỷ đăng ký khung hình, dispose camera đúng một lần, khung sau đó không notify', () async {
+    recognizer.respond = (_) async => 'A';
+    final controller = buildController(camera, recognizer, clock)..start();
+    await pushN(camera, 10, 4);
+    expect(controller.status, LiveOcrStatus.showing);
+
+    var notifications = 0;
+    controller.addListener(() => notifications++);
+    controller.dispose();
+    await settle();
+
+    expect(camera.disposeCount, 1);
+    expect(camera.hasFrameListener, isFalse);
+
+    final before = notifications;
+    await pushN(camera, 200, 4);
+    expect(notifications, before);
+    expect(camera.captureCount, 1);
+
+    await controller.disposeController();
+    expect(
+      camera.disposeCount,
+      1,
+      reason: 'disposeController() sau dispose() không dispose lại',
+    );
+  });
+
+  test('lỗi luồng khung hình trong lúc đang đọc: kết quả đọc xong không ghi đè status error hay xoá error', () async {
+    final gate = Completer<String>();
+    recognizer.respond = (_) => gate.future;
+    final controller = buildController(camera, recognizer, clock)..start();
+    await pushN(camera, 10, 4);
+    expect(controller.status, LiveOcrStatus.reading);
+
+    final streamError = StateError('camera hỏng');
+    camera.pushError(streamError);
+    await settle();
+    expect(controller.status, LiveOcrStatus.error);
+
+    gate.complete('kết quả');
+    await settle();
+
+    expect(controller.status, LiveOcrStatus.error);
+    expect(controller.error, same(streamError));
+    await controller.disposeController();
+  });
+
+  test('khung sai độ dài: status error với ArgumentError, không có lỗi chưa bắt được', () async {
+    final controller = buildController(camera, recognizer, clock)..start();
+
+    camera.pushFrame(LumaFrame(Uint8List(10)));
+    await settle();
+
+    expect(controller.status, LiveOcrStatus.error);
+    expect(controller.error, isA<ArgumentError>());
+    expect(controller.text, '');
+    expect(recognizer.paths, isEmpty);
+    await controller.disposeController();
+  });
+
+  test('resume() lúc đang đọc: đúng một lần quét cưỡng bức sau đó', () async {
+    final gate = Completer<String>();
+    recognizer.respond = (_) => gate.future;
+    final controller = buildController(camera, recognizer, clock)..start();
+    await pushN(camera, 10, 4);
+    expect(camera.captureCount, 1);
+
+    controller.resume();
+    clock.advance(const Duration(seconds: 2));
+    gate.complete('một');
+    await settle();
+    expect(
+      camera.captureCount,
+      1,
+      reason: 'hoàn tất lần đọc không tự quét thêm',
+    );
+
+    await pushN(camera, 10, 1);
+    expect(
+      camera.captureCount,
+      2,
+      reason: 'khung đứng yên kế tiếp quét đúng một lần',
+    );
+    await pushN(camera, 10, 5);
+    expect(
+      camera.captureCount,
+      2,
+      reason: 'không quét thêm khi cảnh không đổi',
+    );
+    expect(controller.text, 'một');
+    await controller.disposeController();
+  });
+
+  test('minInterval: đúng 1500 ms thì quét (>=), 1499 ms thì không', () async {
+    recognizer.respond = (_) async => 'a';
+    final controller = buildController(camera, recognizer, clock)..start();
+    await pushN(camera, 10, 4);
+    expect(camera.captureCount, 1);
+
+    clock.advance(const Duration(milliseconds: 1499));
+    await pushN(camera, 200, 4);
+    expect(camera.captureCount, 1, reason: '1499 ms chưa đủ');
+
+    clock.advance(const Duration(milliseconds: 1));
+    camera.push(200);
+    await settle();
+    expect(camera.captureCount, 2, reason: 'đúng 1500 ms thì quét');
     await controller.disposeController();
   });
 }

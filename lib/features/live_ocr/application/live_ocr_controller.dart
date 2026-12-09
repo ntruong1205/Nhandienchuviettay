@@ -48,6 +48,8 @@ final class LiveOcrController extends ChangeNotifier {
   bool _started = false;
   bool _disposed = false;
   bool _scanning = false;
+  bool _streamFailed = false;
+  bool _notifierDisposed = false;
   bool _forceNextScan = false;
   DateTime? _lastScanStart;
   late DateTime _lastActivity;
@@ -84,19 +86,39 @@ final class LiveOcrController extends ChangeNotifier {
   /// Huỷ đăng ký khung hình và giải phóng camera. Gọi nhiều lần vẫn chỉ dispose một lần.
   Future<void> disposeController() => _disposeFuture ??= _dispose();
 
+  /// Tương đương [disposeController] nhưng không chờ kết quả.
+  /// Lỗi khi giải phóng camera sẽ thành lỗi không được bắt; dùng [disposeController] nếu cần bắt lỗi.
+  @override
+  void dispose() {
+    unawaited(disposeController());
+    if (!_notifierDisposed) {
+      _notifierDisposed = true;
+      super.dispose();
+    }
+  }
+
   Future<void> _dispose() async {
     _disposed = true;
     try {
       await _subscription?.cancel();
       await camera.dispose();
     } finally {
-      super.dispose();
+      if (!_notifierDisposed) {
+        _notifierDisposed = true;
+        super.dispose();
+      }
     }
   }
 
   void _onFrame(LumaFrame frame) {
     if (_disposed) return;
-    _detector.addFrame(frame);
+    try {
+      _detector.addFrame(frame);
+    } catch (error) {
+      // Khung sai độ dài là lỗi của nguồn camera; báo lỗi, không làm hỏng luồng.
+      _fail(error);
+      return;
+    }
     final at = now();
     if (_status == LiveOcrStatus.starting) {
       _setStatus(LiveOcrStatus.waitingForStillCamera);
@@ -129,8 +151,15 @@ final class LiveOcrController extends ChangeNotifier {
     }
   }
 
+  /// Lỗi của luồng khung hình được coi là bền: luồng có thể đã chết, nên
+  /// kết quả quét đang chạy không được ghi đè trạng thái lỗi này.
   void _onFrameError(Object error, StackTrace stack) {
     if (_disposed) return;
+    _streamFailed = true;
+    _fail(error);
+  }
+
+  void _fail(Object error) {
     _update(() {
       _error = error;
       _status = LiveOcrStatus.error;
@@ -147,21 +176,23 @@ final class LiveOcrController extends ChangeNotifier {
     _setStatus(LiveOcrStatus.reading);
     try {
       final path = await camera.capture();
+      // Đã huỷ trong lúc chờ chụp: không OCR trên camera đã giải phóng.
+      if (_disposed) return;
       final result = await recognizer.recognize(path);
       if (_disposed) return;
       _update(() {
         if (result.trim().isNotEmpty) _text = result;
-        _error = null;
-        _status = _text.trim().isNotEmpty
-            ? LiveOcrStatus.showing
-            : LiveOcrStatus.waitingForStillCamera;
+        // Khi luồng khung hình đã lỗi, giữ nguyên status và error của lỗi đó.
+        if (!_streamFailed) {
+          _error = null;
+          _status = _text.trim().isNotEmpty
+              ? LiveOcrStatus.showing
+              : LiveOcrStatus.waitingForStillCamera;
+        }
       });
     } catch (e) {
-      if (_disposed) return;
-      _update(() {
-        _error = e;
-        _status = LiveOcrStatus.error;
-      });
+      if (_disposed || _streamFailed) return;
+      _fail(e);
     } finally {
       _scanning = false;
     }
