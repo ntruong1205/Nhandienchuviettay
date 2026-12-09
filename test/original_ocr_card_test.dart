@@ -402,7 +402,9 @@ void main() {
       await toggleTranslation(tester);
 
       expect(
-        find.text('Cần mạng lần đầu để tải mô hình dịch (khoảng 30 MB).'),
+        find.text(
+          'Cần Wi-Fi lần đầu để tải mô hình dịch (tiếng Việt và tiếng Anh).',
+        ),
         findsOneWidget,
       );
       expect(_recognizedText('Em là học xinh.'), findsOneWidget);
@@ -458,6 +460,44 @@ void main() {
       await pumpCard(tester, text: 'Bạn là học sinh', translator: translator);
       expect(translator.calls, ['Em là học xinh.']);
       expect(_recognizedText('Bạn là học sinh'), findsOneWidget);
+    });
+
+    testWidgets(
+      'thẻ thu gọn: công tắc vẫn hiện, bật thì bản dịch hiện; văn bản gốc chỉ hiện khi mở thẻ',
+      (tester) async {
+        final translator = FakeTextTranslator(
+          respond: (_) async => const TranslationOk('I am a student'),
+        );
+        await pumpCard(tester, text: 'Em là học xinh.', translator: translator);
+
+        expect(switchTile(), findsOneWidget);
+        expect(_recognizedText('Em là học xinh.'), findsNothing);
+
+        await toggleTranslation(tester);
+
+        expect(translator.calls, ['Em là học xinh.']);
+        expect(find.text('Bản dịch'), findsOneWidget);
+        expect(find.text('I am a student'), findsOneWidget);
+        expect(_recognizedText('Em là học xinh.'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('thẻ bị gỡ khi đang dịch: kết quả đến muộn không gây lỗi', (
+      tester,
+    ) async {
+      final translator = FakeTextTranslator();
+      await pumpCard(tester, text: 'Em là học xinh.', translator: translator);
+      await toggleTranslation(tester);
+      expect(translator.calls, ['Em là học xinh.']);
+
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox())),
+      );
+      translator.complete(0, const TranslationOk('I am a student'));
+      await _flushMicrotasks(tester);
+
+      expect(tester.takeException(), isNull);
     });
   });
 }

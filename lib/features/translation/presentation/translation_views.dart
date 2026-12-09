@@ -60,7 +60,7 @@ final class TranslationResultView extends StatelessWidget {
         final message = switch (session.result) {
           TranslationOk(:final text) => text,
           TranslationNeedsModelDownload() =>
-            'Cần mạng lần đầu để tải mô hình dịch (khoảng 30 MB).',
+            'Cần Wi-Fi lần đầu để tải mô hình dịch (tiếng Việt và tiếng Anh).',
           TranslationFailed() => 'Không dịch được.',
           null => session.isTranslating ? 'Đang dịch…' : null,
         };

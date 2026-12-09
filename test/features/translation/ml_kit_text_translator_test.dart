@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 import 'package:nhandienchuviettay/features/translation/data/ml_kit_text_translator.dart';
@@ -11,6 +13,9 @@ final class FakeTranslationBackend implements OnDeviceTranslationBackend {
   Object? checkError;
   Object? translateError;
   String translated = 'I go to school';
+
+  /// Nếu có thì mọi lần tải chờ gate này hoàn tất (giữ việc tải đang chạy để test đồng thời).
+  Completer<void>? downloadGate;
 
   final List<String> log = [];
   int closeCount = 0;
@@ -26,6 +31,7 @@ final class FakeTranslationBackend implements OnDeviceTranslationBackend {
   @override
   Future<bool> downloadModel(String bcpCode) async {
     log.add('download:$bcpCode');
+    await downloadGate?.future;
     final error = downloadError;
     if (error != null) throw error;
     return downloadSucceeds;
@@ -184,4 +190,63 @@ void main() {
     expect(factoryCalls, 1);
     expect(backend.closeCount, 1);
   });
+
+  test('hai lần dịch đồng thời khi chưa có mô hình: chỉ một đợt tải cho mỗi ngôn ngữ', () async {
+    backend.modelDownloaded = false;
+    final gate = Completer<void>();
+    backend.downloadGate = gate;
+
+    final first = translator.translate('Một');
+    final second = translator.translate('Hai');
+    gate.complete();
+
+    expect(await first, isA<TranslationOk>());
+    expect(await second, isA<TranslationOk>());
+    expect(backend.log.where((line) => line == 'check:vi'), hasLength(1));
+    expect(backend.log.where((line) => line == 'download:vi'), hasLength(1));
+    expect(backend.log.where((line) => line == 'download:en'), hasLength(1));
+  });
+
+  test('tải thất bại khi hai lần dịch chờ chung: cả hai nhận cần tải, lần sau thử lại', () async {
+    backend.modelDownloaded = false;
+    backend.downloadError = StateError('không có mạng');
+
+    final first = translator.translate('Một');
+    final second = translator.translate('Hai');
+
+    expect(await first, isA<TranslationNeedsModelDownload>());
+    expect(await second, isA<TranslationNeedsModelDownload>());
+    expect(backend.log.where((line) => line == 'download:vi'), hasLength(1));
+
+    backend.downloadError = null;
+    expect(await translator.translate('Ba'), isA<TranslationOk>());
+  });
+
+  test('dispose khi đang tải mô hình: kết quả là TranslationFailed, không dịch và không mở điểm nối mới', () async {
+    backend.modelDownloaded = false;
+    final gate = Completer<void>();
+    backend.downloadGate = gate;
+
+    final inFlight = translator.translate('Em đi học');
+    await translator.dispose();
+    gate.complete();
+
+    expect(await inFlight, isA<TranslationFailed>());
+    expect(backend.closeCount, 1);
+    expect(factoryCalls, 1);
+    expect(backend.log.where((line) => line.startsWith('translate')), isEmpty);
+  });
+
+  test(
+    'translate sau dispose: TranslationFailed, không tạo điểm nối mới',
+    () async {
+      await translator.dispose();
+
+      final result = await translator.translate('Em đi học');
+
+      expect(result, isA<TranslationFailed>());
+      expect(factoryCalls, 0);
+      expect(backend.log, isEmpty);
+    },
+  );
 }

@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nhandienchuviettay/handwriting_ocr.dart';
 
+import 'features/translation/fake_text_translator.dart';
+
 void main() {
   testWidgets('HandwritingOcrPage embeds in a host MaterialApp with fakes', (
     tester,
@@ -42,6 +44,27 @@ void main() {
       expect(deps.corrector, same(corrector));
     },
   );
+
+  test('HandwritingOcrDependencies is const without a translator and keeps a given one', () {
+    const photos = _FakePhotoSource();
+    const recognizer = _FakeRecognizer();
+    const corrector = _FakeCorrector();
+    const withoutTranslator = HandwritingOcrDependencies(
+      photos: photos,
+      recognizer: recognizer,
+      corrector: corrector,
+    );
+    expect(withoutTranslator.translator, isNull);
+
+    final translator = FakeTextTranslator();
+    final withTranslator = HandwritingOcrDependencies(
+      photos: photos,
+      recognizer: recognizer,
+      corrector: corrector,
+      translator: translator,
+    );
+    expect(withTranslator.translator, same(translator));
+  });
 
   test('barrel exports every type a host needs, without deep imports', () {
     // OcrMetricsCallback is a typedef, so it is checked through the typed

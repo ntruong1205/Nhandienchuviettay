@@ -69,31 +69,51 @@ final class _OriginalOcrCardState extends State<OriginalOcrCard> {
     final path = widget.imagePath;
     final translation = _translation;
 
+    final tile = ExpansionTile(
+      title: const Text('Văn bản OCR gốc'),
+      leading: path == null ? null : _PhotoThumbnail(path: path),
+      shape: const Border(),
+      collapsedShape: const Border(),
+      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: colors.subtleSurface,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: SelectableText(
+            widget.originalText,
+            style: AppTheme.editorTextStyle.copyWith(fontSize: 15),
+          ),
+        ),
+      ],
+    );
+
+    // Công tắc dịch nằm ngoài ExpansionTile để dùng được khi thẻ thu gọn.
+    // Không có translator thì giữ nguyên cấu trúc cũ (chỉ có tile).
+    if (translation == null) {
+      return Card.outlined(color: Colors.white, child: tile);
+    }
     return Card.outlined(
       color: Colors.white,
-      child: ExpansionTile(
-        title: const Text('Văn bản OCR gốc'),
-        leading: path == null ? null : _PhotoThumbnail(path: path),
-        shape: const Border(),
-        collapsedShape: const Border(),
-        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.subtleSurface,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: SelectableText(
-              widget.originalText,
-              style: AppTheme.editorTextStyle.copyWith(fontSize: 15),
+          tile,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TranslationSwitch(session: translation),
+                TranslationResultView(session: translation),
+              ],
             ),
           ),
-          if (translation != null) ...[
-            TranslationSwitch(session: translation),
-            TranslationResultView(session: translation),
-          ],
         ],
       ),
     );

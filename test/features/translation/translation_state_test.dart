@@ -199,15 +199,46 @@ void main() {
       session.dispose();
     });
 
-    test('kết quả đến sau khi dispose không làm lỗi', () async {
-      final translator = FakeTextTranslator();
-      final session = TranslationSession(translator: translator)
-        ..setEnabled(true);
-      session.textChanged('Em đi học');
-      session.dispose();
+    test(
+      'kết quả đến sau khi dispose: không lỗi và không thông báo thêm',
+      () async {
+        final translator = FakeTextTranslator();
+        final session = TranslationSession(translator: translator);
+        var notifications = 0;
+        session.addListener(() => notifications++);
+        session.setEnabled(true);
+        session.textChanged('Em đi học');
+        expect(
+          notifications,
+          1,
+          reason: 'chỉ setEnabled thông báo trước khi dispose',
+        );
 
-      translator.complete(0, const TranslationOk('I go to school'));
-      await drain();
-    });
+        session.dispose();
+        translator.complete(0, const TranslationOk('I go to school'));
+        await drain();
+
+        expect(notifications, 1);
+      },
+    );
+
+    test(
+      'translate ném lỗi ngay khi gọi (đồng bộ): coi như TranslationFailed',
+      () async {
+        final translator = FakeTextTranslator(
+          respond: (_) => throw StateError('hỏng ngay'),
+        );
+        final session = TranslationSession(translator: translator)
+          ..setEnabled(true);
+
+        session.textChanged('Em đi học');
+        await drain();
+
+        expect(translator.calls, ['Em đi học']);
+        expect(session.isTranslating, isFalse);
+        expect(session.result, isA<TranslationFailed>());
+        session.dispose();
+      },
+    );
   });
 }

@@ -611,7 +611,9 @@ void main() {
       await toggleTranslation(tester);
 
       expect(
-        find.text('Cần mạng lần đầu để tải mô hình dịch (khoảng 30 MB).'),
+        find.text(
+          'Cần Wi-Fi lần đầu để tải mô hình dịch (tiếng Việt và tiếng Anh).',
+        ),
         findsOneWidget,
       );
       expect(recognizedText('Em đi học'), findsOneWidget);
@@ -677,6 +679,24 @@ void main() {
 
       expect(recognizedText('Bạn là học sinh'), findsOneWidget);
       expect(translator.calls, ['Em đi học']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('màn bị đóng khi đang dịch: kết quả đến muộn không gây lỗi', (
+      tester,
+    ) async {
+      recognizer.respond = (_) async => 'Em đi học';
+      final translator = FakeTextTranslator();
+      await pumpLive(tester, translator: translator);
+      await pushStill(tester, cameras.single, 100, 4);
+      await toggleTranslation(tester);
+      expect(translator.calls, ['Em đi học']);
+
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
+      translator.complete(0, const TranslationOk('I go to school'));
+      await settle(tester);
+
       expect(tester.takeException(), isNull);
     });
   });
