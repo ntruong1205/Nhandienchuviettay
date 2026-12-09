@@ -243,12 +243,16 @@ class TestBenchmarkOcrCli(unittest.TestCase):
         )
         section = _section_7(md)
         self.assertIn("NFC", section)
+        self.assertIn("vị trí dấu", section)
+        self.assertIn("kiểu cũ/mới", section)
+        self.assertIn("CER/WER", section)
         self.assertIn("| - | - | - |", section)
 
     def test_empty_records_render_section_7_fallback(self):
         md = render_markdown_report(summarize_records([]), [], init_ms={})
         section = _section_7(md)
         self.assertIn("NFC", section)
+        self.assertIn("vị trí dấu", section)
         self.assertIn("| - | - | - |", section)
         self.assertEqual(_weakest_rows(md), [])
 

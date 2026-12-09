@@ -1,6 +1,6 @@
 # OCR-07 · Kết quả đo OCR (đo gốc và các mốc sau)
 
-> **Cảnh báo quan trọng:** bộ đo là `datasets/ocr_eval/synthetic_vi/` (259 ảnh), được **render bằng chữ in (typeset)** từ nhiều font máy tính, không phải chữ viết tay. Trên máy này không có font chữ viết tay nào phủ đủ chữ tiếng Việt (71 font chữ in đạt yêu cầu). Vì vậy mọi con số CER/WER dưới đây là **proxy cơ học**, không phải CER chữ viết tay thật. CER thật phải lấy từ bộ ảnh chụp trên điện thoại của thành viên 1 (OCR-03).
+> **Cảnh báo quan trọng:** bộ đo là `datasets/ocr_eval/synthetic_vi/` (259 ảnh), được **render bằng chữ in (typeset)** từ nhiều font máy tính, không phải chữ viết tay. Trên máy này không có font chữ viết tay nào phủ đủ chữ tiếng Việt (71 font chữ in đạt yêu cầu phủ chữ cái; bộ ảnh dùng 43 font, đếm từ trường `writer` của manifest). Vì vậy mọi con số CER/WER dưới đây là **proxy cơ học**, không phải CER chữ viết tay thật. CER thật phải lấy từ bộ ảnh chụp trên điện thoại của thành viên 1 (OCR-03).
 
 ## Điều kiện đo
 
@@ -77,7 +77,7 @@ Các chữ dưới đây được xếp theo recall tăng dần, chỉ tính ch�
 | `Ã` | 4.2% | 1 / 24 |
 | `ĩ` | 4.2% | 1 / 24 |
 
-**Cảnh báo:** cả 20 chữ này đều có đúng 24 lần xuất hiện trong nhãn và đều nằm trong các chuỗi liệt kê chữ hoa của bộ đo. Vì vậy bảng này có khả năng do ảnh liệt kê chữ hoa chi phối, không phản ánh riêng từng chữ. **Không dùng 20 chữ yếu nhất này để xếp thứ tự Task 4-6.**
+**Cảnh báo:** cả 20 chữ này đều có đúng 24 lần xuất hiện trong nhãn, tổng 480 lần. Kiểm tra trên manifest: 464/480 lần là token một ký tự, 16/480 lần nằm trong từ dài hơn. Token một ký tự có khả năng nằm trong ảnh bảng chữ (chưa kiểm tra riêng từng ảnh), nên bảng này có thể do ảnh bảng chữ chi phối, không phản ánh riêng từng chữ. **Không dùng 20 chữ yếu nhất này để xếp thứ tự Task 4-6.**
 
 ### Top nhầm lẫn (chữ đúng → chữ dự đoán)
 
@@ -111,7 +111,8 @@ CER trên 100% là do OCR chèn nhiều chữ hơn nhãn (CER có thể vượt 
 Thứ tự Task 4-6 **chưa được quyết định bằng bảng đo gốc này**. Quyết định sẽ được đưa ra sau chẩn đoán Task 3b (bộ ghép cặp, do controller thực hiện để đo lại).
 
 - Bảng chính chỉ cho thấy `tilt_5` (57.00%) và `long_line` (54.87%) có Micro-CER cao nhất, còn `tilt_2` thấp (24.20%).
-- Các điều kiện dùng câu văn khác nhau, và bộ có ảnh liệt kê chữ hoa. Vì vậy chưa thể tách hiệu ứng nghiêng hoặc dòng dài khỏi nội dung văn bản.
+- Nội dung văn bản: sáu điều kiện `blur`, `clear`, `dim`, `grid`, `tilt_2`, `tilt_5` dùng cùng một câu cho cùng một chỉ số mẫu (kiểm tra trên manifest: 37/37 chỉ số). `long_line` có nội dung khác ở 20/37 chỉ số, ghép ảnh bảng chữ với câu. Vì vậy so sánh `long_line` với các điều kiện còn lại bị lẫn nội dung.
+- Biến gây nhiễu chính khi so `clear` với `tilt_*` là **font (writer)**. Font đổi theo từng điều kiện cho cùng một câu (ví dụ chỉ số 18: `clear` = `calibrib`, `tilt_2` = `calibrii`). Không chỉ số nào dùng cùng một font ở mọi điều kiện (0/37). Trên cùng câu, `tilt_2` 24.20% so với `clear` 45.58% (báo cáo §4) có thể do hỗn hợp font khác nhau, nên chưa quy được chênh lệch này cho nghiêng.
 - Lỗi chủ yếu trong top nhầm lẫn là xóa chữ (trong số chữ cái tiếng Việt). Điều này gợi ý dòng dài bị cắt hoặc giải mã dừng sớm, nhưng chưa được chẩn đoán.
 - Beam search: bảng này chưa có bằng chứng nào về lỗi chọn sai chuỗi.
 - Không dùng bảng 20 chữ cái yếu nhất để xếp thứ tự (xem cảnh báo ở trên).
