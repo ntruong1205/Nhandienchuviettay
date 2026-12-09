@@ -201,9 +201,8 @@ class _HandwritingOcrPageState extends State<HandwritingOcrPage> {
   }
 
   /// Nút camera: người dùng chọn chụp ảnh hoặc quét trực tiếp, rồi chạy đúng cách đó.
-  /// Không mở bảng chọn khi đang có một lần OCR.
+  /// Hai điểm gọi (nút camera và "Chụp lại") đều bị vô hiệu hóa khi đang OCR.
   Future<void> _chooseCapture() async {
-    if (_ocrBusy) return;
     final mode = await showCaptureModeSheet(context);
     if (!mounted || mode == null) return;
     switch (mode) {

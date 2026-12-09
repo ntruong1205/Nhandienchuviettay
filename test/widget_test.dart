@@ -126,39 +126,68 @@ void main() {
     expect(find.byType(LiveScanPage), findsNothing);
   });
 
-  testWidgets('The chooser does not open while OCR is busy', (tester) async {
-    final pending = Completer<String>();
-    final photos = _CountingPhotoSource('camera.jpg');
-    await tester.pumpWidget(
-      _page(
-        photos: photos,
-        recognizer: _PendingRecognizer(pending.future),
-        corrector: const VietnameseSpellingCorrector(),
-      ),
-    );
-    await tester.pumpAndSettle();
+  testWidgets(
+    'while OCR is busy the camera button is disabled, so tapping it opens no chooser',
+    (tester) async {
+      final pending = Completer<String>();
+      final photos = _CountingPhotoSource('camera.jpg');
+      await tester.pumpWidget(
+        _page(
+          photos: photos,
+          recognizer: _PendingRecognizer(pending.future),
+          corrector: const VietnameseSpellingCorrector(),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
-    // Chờ hết hoạt ảnh đóng bảng; không dùng pumpAndSettle vì thanh tiến trình chạy mãi.
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+      // Chờ hết hoạt ảnh đóng bảng; không dùng pumpAndSettle vì thanh tiến trình chạy mãi.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
 
-    // OCR is still pending: the camera button is disabled and no chooser opens.
-    final button = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Chụp ảnh chữ viết tay'),
-    );
-    expect(button.onPressed, isNull);
-    await tester.tap(find.text('Chụp ảnh chữ viết tay'));
-    await tester.pump();
-    expect(find.widgetWithText(ListTile, 'Quét trực tiếp'), findsNothing);
-    expect(photos.takeCount, 1);
+      // OCR is still pending: the camera button is disabled and no chooser opens.
+      final button = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Chụp ảnh chữ viết tay'),
+      );
+      expect(button.onPressed, isNull);
+      // The "Chụp lại" banner is cleared when a scan starts, so it is not shown while busy.
+      expect(find.text('Chụp lại'), findsNothing);
+      await tester.tap(find.text('Chụp ảnh chữ viết tay'));
+      await tester.pump();
+      expect(find.widgetWithText(ListTile, 'Quét trực tiếp'), findsNothing);
+      expect(photos.takeCount, 1);
 
-    pending.complete('Em là học xinh.');
-    await tester.pumpAndSettle();
-    expect(_inputText(tester), 'Em là học xinh.');
-  });
+      pending.complete('Em là học xinh.');
+      await tester.pumpAndSettle();
+      expect(_inputText(tester), 'Em là học xinh.');
+    },
+  );
+
+  testWidgets(
+    'a photo recovered at launch goes straight to OCR without the chooser',
+    (tester) async {
+      final photos = _CountingPhotoSource(
+        'camera.jpg',
+        recoveredPath: 'recovered.jpg',
+      );
+      final recognizer = _FakeRecognizer('Em là học xinh.');
+      await tester.pumpWidget(
+        _page(
+          photos: photos,
+          recognizer: recognizer,
+          corrector: const VietnameseSpellingCorrector(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(recognizer.imagePaths, ['recovered.jpg']);
+      expect(_inputText(tester), 'Em là học xinh.');
+      expect(photos.takeCount, 0);
+      expect(find.text('Quét trực tiếp'), findsNothing);
+    },
+  );
 
   testWidgets('The "Chụp lại" retry on a blank OCR result opens the chooser', (
     tester,
@@ -382,9 +411,10 @@ Finder _recognizedText(String text) => find.byWidgetPredicate(
 );
 
 final class _CountingPhotoSource implements PhotoSource {
-  _CountingPhotoSource(this.capturedPath);
+  _CountingPhotoSource(this.capturedPath, {this.recoveredPath});
 
   final String? capturedPath;
+  final String? recoveredPath;
   int takeCount = 0;
 
   @override
@@ -394,7 +424,7 @@ final class _CountingPhotoSource implements PhotoSource {
   }
 
   @override
-  Future<String?> recoverPhoto() async => null;
+  Future<String?> recoverPhoto() async => recoveredPath;
 }
 
 /// Bộ sửa chính tả thật, ghi lại các văn bản được kiểm tra.

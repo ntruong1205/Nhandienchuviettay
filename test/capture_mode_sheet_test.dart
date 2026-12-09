@@ -73,6 +73,23 @@ void main() {
     expect(find.byType(ListTile), findsNothing);
   });
 
+  testWidgets(
+    'a second tap on an option during the exit animation is ignored',
+    (tester) async {
+      await openSheet(tester);
+
+      await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+      // Sheet is still animating out: the tiles are still in the tree.
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ListTile, 'Chụp ảnh'));
+      await tester.pumpAndSettle();
+
+      expect(results, [CaptureMode.capture]);
+      expect(find.text('Mở'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('dismissing the sheet without a choice returns null', (
     tester,
   ) async {

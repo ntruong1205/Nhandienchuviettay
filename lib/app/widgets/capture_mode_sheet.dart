@@ -7,6 +7,14 @@ enum CaptureMode { capture, live }
 
 /// Mở bảng dưới cùng để chọn cách quét. Trả `null` khi người dùng đóng bảng mà không chọn.
 Future<CaptureMode?> showCaptureModeSheet(BuildContext context) {
+  // Chỉ nhận một lựa chọn: bảng còn đang đóng (hoạt ảnh) thì chạm thêm không được pop trang bên dưới.
+  var chosen = false;
+  void choose(BuildContext sheetContext, CaptureMode mode) {
+    if (chosen) return;
+    chosen = true;
+    Navigator.of(sheetContext).pop(mode);
+  }
+
   return showModalBottomSheet<CaptureMode>(
     context: context,
     showDragHandle: true,
@@ -18,13 +26,13 @@ Future<CaptureMode?> showCaptureModeSheet(BuildContext context) {
             leading: const Icon(Icons.photo_camera_outlined),
             title: const Text('Chụp ảnh'),
             subtitle: const Text('Chụp một ảnh rồi nhận dạng và sửa chính tả'),
-            onTap: () => Navigator.of(sheetContext).pop(CaptureMode.capture),
+            onTap: () => choose(sheetContext, CaptureMode.capture),
           ),
           ListTile(
             leading: const Icon(Icons.videocam_outlined),
             title: const Text('Quét trực tiếp'),
             subtitle: const Text('Chĩa camera vào chữ, giữ yên máy để quét'),
-            onTap: () => Navigator.of(sheetContext).pop(CaptureMode.live),
+            onTap: () => choose(sheetContext, CaptureMode.live),
           ),
         ],
       ),
