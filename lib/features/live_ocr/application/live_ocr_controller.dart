@@ -1,0 +1,179 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../../recognition/domain/photo_text_recognizer.dart';
+import '../domain/live_camera_source.dart';
+import 'frame_stability_detector.dart';
+
+enum LiveOcrStatus {
+  starting,
+  waitingForStillCamera,
+  reading,
+  showing,
+  paused,
+  error,
+}
+
+/// Quét chữ từ luồng camera khi máy đứng yên và cảnh đã đổi.
+///
+/// Chỉ một lần chụp và nhận dạng chạy tại một thời điểm, không xếp hàng.
+/// Sau [idlePause] không đổi cảnh thì tạm dừng cho tới khi cảnh đổi hoặc [resume].
+final class LiveOcrController extends ChangeNotifier {
+  LiveOcrController({
+    required this.camera,
+    required this.recognizer,
+    this.minInterval = const Duration(milliseconds: 1500),
+    this.idlePause = const Duration(seconds: 30),
+    this.now = DateTime.now,
+  });
+
+  final LiveCameraSource camera;
+
+  final PhotoTextRecognizer recognizer;
+
+  /// Khoảng tối thiểu giữa hai lần bắt đầu quét.
+  final Duration minInterval;
+
+  /// Thời gian không đổi cảnh và không quét thì tạm dừng.
+  final Duration idlePause;
+
+  /// Đồng hồ, tiêm vào để kiểm thử.
+  final DateTime Function() now;
+
+  final FrameStabilityDetector _detector = FrameStabilityDetector();
+
+  StreamSubscription<LumaFrame>? _subscription;
+  Future<void>? _disposeFuture;
+  bool _started = false;
+  bool _disposed = false;
+  bool _scanning = false;
+  bool _forceNextScan = false;
+  DateTime? _lastScanStart;
+  late DateTime _lastActivity;
+
+  LiveOcrStatus _status = LiveOcrStatus.starting;
+  String _text = '';
+  Object? _error;
+
+  LiveOcrStatus get status => _status;
+
+  /// Kết quả nhận dạng gần nhất có nội dung.
+  String get text => _text;
+
+  /// Lỗi của lần quét gần nhất, null nếu lần đó thành công.
+  Object? get error => _error;
+
+  void start() {
+    if (_started || _disposed) return;
+    _started = true;
+    _lastActivity = now();
+    _subscription = camera.frames.listen(_onFrame, onError: _onFrameError);
+  }
+
+  /// Quét lại ở khung đứng yên kế tiếp, dù cảnh không đổi.
+  void resume() {
+    if (_disposed) return;
+    _forceNextScan = true;
+    _lastActivity = now();
+    if (_status == LiveOcrStatus.paused) {
+      _setStatus(LiveOcrStatus.waitingForStillCamera);
+    }
+  }
+
+  /// Huỷ đăng ký khung hình và giải phóng camera. Gọi nhiều lần vẫn chỉ dispose một lần.
+  Future<void> disposeController() => _disposeFuture ??= _dispose();
+
+  Future<void> _dispose() async {
+    _disposed = true;
+    try {
+      await _subscription?.cancel();
+      await camera.dispose();
+    } finally {
+      super.dispose();
+    }
+  }
+
+  void _onFrame(LumaFrame frame) {
+    if (_disposed) return;
+    _detector.addFrame(frame);
+    final at = now();
+    if (_status == LiveOcrStatus.starting) {
+      _setStatus(LiveOcrStatus.waitingForStillCamera);
+    }
+
+    final stable = _detector.isStable;
+    final changed = _detector.changedSinceCapture;
+    if (!stable || changed) _lastActivity = at;
+
+    if (_status == LiveOcrStatus.paused) {
+      if (!(stable && changed)) return;
+      _setStatus(LiveOcrStatus.waitingForStillCamera);
+    }
+    if (_scanning) return;
+
+    if (stable && (changed || _forceNextScan)) {
+      final last = _lastScanStart;
+      // Nếu chưa đủ minInterval thì bỏ qua và thử lại ở khung sau.
+      if (last == null || at.difference(last) >= minInterval) {
+        unawaited(_scan(at));
+      }
+      return;
+    }
+
+    final idle = at.difference(_lastActivity) >= idlePause;
+    if (idle &&
+        (_status == LiveOcrStatus.waitingForStillCamera ||
+            _status == LiveOcrStatus.showing)) {
+      _setStatus(LiveOcrStatus.paused);
+    }
+  }
+
+  void _onFrameError(Object error, StackTrace stack) {
+    if (_disposed) return;
+    _update(() {
+      _error = error;
+      _status = LiveOcrStatus.error;
+    });
+  }
+
+  Future<void> _scan(DateTime startedAt) async {
+    _scanning = true;
+    _forceNextScan = false;
+    _lastScanStart = startedAt;
+    _lastActivity = startedAt;
+    // Mốc so sánh là khung tại thời điểm chụp, nên đặt trước khi chờ capture.
+    _detector.markCaptured();
+    _setStatus(LiveOcrStatus.reading);
+    try {
+      final path = await camera.capture();
+      final result = await recognizer.recognize(path);
+      if (_disposed) return;
+      _update(() {
+        if (result.trim().isNotEmpty) _text = result;
+        _error = null;
+        _status = _text.trim().isNotEmpty
+            ? LiveOcrStatus.showing
+            : LiveOcrStatus.waitingForStillCamera;
+      });
+    } catch (e) {
+      if (_disposed) return;
+      _update(() {
+        _error = e;
+        _status = LiveOcrStatus.error;
+      });
+    } finally {
+      _scanning = false;
+    }
+  }
+
+  void _setStatus(LiveOcrStatus status) {
+    if (_status == status) return;
+    _update(() => _status = status);
+  }
+
+  void _update(void Function() change) {
+    change();
+    if (!_disposed) notifyListeners();
+  }
+}
