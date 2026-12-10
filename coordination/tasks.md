@@ -20,3 +20,4 @@ Trạng thái dùng chung gồm `Chờ`, `Đang làm`, `Chờ review` và `Xong`
 | QA-01 | Thành viên 1 | Thử luồng OCR từ camera, đóng gói APK và kiểm tra thiết bị demo | OCR-03, SP-02 | Chờ | |
 | QA-02 | Thành viên 2 | Tổng hợp CER trước và sau khi duyệt chính tả, chuẩn bị kịch bản demo | OCR-03, SP-02 | Chờ | |
 | COORD-01 | Codex | Tạo nhật ký bàn giao và hướng dẫn agent cập nhật | | Chờ review | [Bàn giao chung](handoffs/HANDOVER.md) |
+| DOC-01 | Antigravity | Soạn lại README hướng dẫn tích hợp từng bước và bộ tài liệu kiến trúc/công nghệ | | Xong | [Bàn giao chung](handoffs/HANDOVER.md#công-việc-chung) |

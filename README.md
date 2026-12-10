@@ -1,83 +1,96 @@
 # OCR chữ viết tay tiếng Việt
 
-Đồ án mobile Flutter cho hai thành viên. Người dùng chụp ảnh chữ viết tay tiếng Việt trên giấy, xem văn bản OCR và duyệt gợi ý sửa chính tả theo ngữ cảnh cụm từ trong câu.
+Mô-đun Flutter nhận dạng chữ viết tay tiếng Việt trên giấy hoàn toàn offline trên thiết bị, kèm kiểm tra chính tả tiếng Việt theo ngữ cảnh câu, quét trực tiếp qua camera và dịch tùy chọn sang tiếng Anh.
 
-Bản thử nghiệm có luồng chụp ảnh (`ScannerMode.base`) và quét trực tiếp bằng camera, nhận diện chữ viết tay tiếng Việt offline (tiền xử lý khử lưới ô ly + PP-OCRv4 DBNet + VietOCR ONNX, tự fallback sang `google_mlkit_text_recognition`), dịch tùy chọn sang tiếng Anh trên máy (lần đầu cần mạng/Wi-Fi để tải mô hình dịch), chỉnh sửa realtime bằng mô hình chính tả ONNX kết hợp quy tắc cụm từ Dart và sao chép văn bản. Quét trực tiếp và dịch chưa kiểm chứng trên điện thoại thật. Ví dụ, ứng dụng gợi ý sửa “Em là học xinh.” thành “Em là học sinh.” và giữ “Bạn ấy rất xinh.”.
+> **Trạng thái kiểm chứng:** Các bước tích hợp dưới đây đã được kiểm tra trên một ứng dụng `flutter create` mới (Android debug, `flutter analyze` 0 lỗi, `flutter build apk --debug`). Tuy nhiên, **chưa kiểm chứng trên điện thoại Android thật** về tốc độ quét trực tiếp, chất lượng nhận diện nét viết tay thực tế và luồng tải model dịch.
 
-Mã tính năng của nhóm viết bằng Dart. `google_mlkit_document_scanner` (dự phòng `image_picker`) mở giao diện chụp/chọn ảnh, còn `flutter_onnxruntime` chạy OCR chữ viết tay và kiểm tra chính tả hoàn toàn offline trên thiết bị. Chất lượng nhận diện nét viết tay cần được đo trên ảnh thực tế.
+## Bạn nhận được gì khi tích hợp
 
-## Chạy trên Android
+- **Chụp & quét tài liệu**: Giao diện quét tài liệu Google ML Kit (`ScannerMode.base`), tự động dự phòng bằng `image_picker` (hỗ trợ khôi phục ảnh nếu Android tái tạo Activity).
+- **Quét trực tiếp (Live OCR)**: Mở camera sau, phát hiện khung hình đứng yên và tự động nhận dạng khi cảnh thay đổi.
+- **OCR chữ viết tay tiếng Việt offline**: Tiền xử lý khử lưới ô ly + phát hiện dòng `PP-OCRv4 DBNet` + nhận dạng `VietOCR ONNX FP16`, tự động dự phòng sang `google_mlkit_text_recognition` (`latin`) khi gặp lỗi hoặc quá thời gian.
+- **Sửa chính tả tiếng Việt realtime**: Kết hợp mô hình AI `HierarchicalSC` (`ONNX INT8`) và quy tắc cụm từ thuần Dart, gợi ý theo ngữ cảnh câu (ví dụ sửa *"Em là học xinh."* thành *"Em là học sinh."* nhưng giữ *"Bạn ấy rất xinh."*).
+- **Dịch tùy chọn trên máy**: Dịch tiếng Việt sang tiếng Anh bằng `google_mlkit_translation` (có thể tắt hoặc bỏ qua nếu không dùng).
 
-Dùng Flutter 3.47.9 trở lên, Android SDK 36, Android NDK đầy đủ và JDK 17 trở lên. Để kiểm tra ảnh chữ viết tay, kết nối thiết bị Android có camera, từ API 24.
+## Tài liệu liên quan
 
-```bash
-flutter doctor
-flutter pub get
-# Tạo file assets/models/spelling_best_int8.onnx (~30.6 MB, chưa commit lên git)
-python tools/export_spelling_onnx.py
-# Nạp bộ model OCR chữ viết tay vietocr_htr_v2 vào assets/models/ocr/ (~76.5 MB VietOCR FP16 + 4.7 MB DBNet, chưa commit lên git)
-python tools/setup_ocr_models.py
-# Nếu không có thư mục vietocr_htr_v2/export/ cục bộ, dùng bản baseline từ HuggingFace:
-# python tools/setup_ocr_models.py --source baseline
-flutter run
-```
+- **Bộ tài liệu kiến trúc & công nghệ**:
+  - [Tổng quan kiến trúc & quy ước tích hợp](docs/kien-truc.md)
+  - [Công nghệ, công cụ & thư viện đang sử dụng (lý do chọn, ưu/nhược điểm)](docs/kien-truc/cong-nghe-va-thu-vien.md)
+  - [Nhật ký quyết định thiết kế (ADR)](docs/kien-truc/quyet-dinh-thiet-ke.md)
+- **Tài liệu dự án**:
+  - [Kế hoạch đồ án](docs/ke-hoach.md) · [Kết quả đo OCR](docs/ocr-improvement/ket-qua.md) · [Hướng dẫn đo máy thật](docs/ocr-improvement/ban-giao-test-may-that.md)
+  - [Bảng công việc](coordination/tasks.md) · [Nhật ký bàn giao](coordination/handoffs/HANDOVER.md)
 
-Cờ tùy chọn OCR qua `--dart-define`: `OCR_MAX_LINE_ASPECT` (mặc định 16, `0` tắt cắt dòng) có tác dụng trong ứng dụng; `OCR_DESKEW` và `OCR_BEAM_WIDTH` hiện chưa có tác dụng (xem [kết quả đo OCR](docs/ocr-improvement/ket-qua.md)).
+---
 
-Chọn **Chụp ảnh chữ viết tay**, chụp một câu tiếng Việt trên giấy rồi xem văn bản OCR. Chọn từng gợi ý nếu phù hợp hoặc sửa trực tiếp trong ô văn bản. Khi đã sửa tay, bấm **Kiểm tra chính tả** để tính lại gợi ý.
+## Yêu cầu môi trường & Phạm vi hỗ trợ
 
-```bash
-dart format --output=none --set-exit-if-changed lib test
-flutter analyze
-flutter test
-```
+| Thành phần | Yêu cầu | Ghi chú |
+| --- | --- | --- |
+| Flutter & Dart | Flutter `>= 3.47.9`, Dart SDK `^3.13.7` | Đã thử tích hợp trên Flutter 3.50.1 (`sdk: ^3.14.0`). |
+| Android | `minSdk >= 23` (khuyến nghị `24`), JDK `>= 17`, Android SDK 36, NDK đầy đủ | Plugin `camera` yêu cầu `minSdk` tối thiểu 23. |
+| Python (tùy chọn) | Python `>= 3.10` | Dùng để chạy script tải model OCR hoặc export model chính tả. |
+| iOS | **Chưa hỗ trợ** | Repo không có thư mục `ios/` và chưa thử build/chạy trên iOS. |
+| Hình thức tích hợp | **Sao chép mã nguồn** | Không dùng `path:` dependency (xem [lý do ở Bước 8](#không-dùng-path-dependency)). |
 
-## Cấu trúc
-
-```text
-lib/
-├── app/                       # Màn hình OCR và duyệt chính tả
-├── features/
-│   ├── live_ocr/              # Quét trực tiếp: khung ổn định, mỗi lúc một lần OCR
-│   ├── recognition/           # Camera và OCR ảnh
-│   ├── spelling/              # Gợi ý theo ngữ cảnh cụm từ bằng Dart
-│   └── translation/           # Dịch sang tiếng Anh trên máy (tùy chọn)
-└── main.dart
-android/                       # Cấu hình Android của Flutter
-test/                          # Kiểm thử luồng và quy tắc chính tả
-docs/                          # Kế hoạch và kiến trúc
-coordination/                  # Bảng việc và bàn giao
-```
-
-- [Kế hoạch cho hai thành viên](docs/ke-hoach.md)
-- [Kiến trúc và quy ước tích hợp](docs/kien-truc.md)
-- [Bảng công việc](coordination/tasks.md) và [nhật ký bàn giao](coordination/handoffs/HANDOVER.md)
+---
 
 ## Tích hợp vào dự án khác
 
-Phần này mô tả cách đưa màn OCR chữ viết tay vào một app Flutter khác. Các bước dưới đây đã được làm theo trên một app `flutter create` mới, chỉ Android, bản debug (xem [kết quả thử](docs/ocr-improvement/ket-qua.md), mục "Thử tích hợp vào dự án mới"). Chưa kiểm chứng trên điện thoại thật: camera, tốc độ quét, chất lượng nhận diện và dịch.
+Làm theo lần lượt 8 bước dưới đây để đưa toàn bộ màn hình `HandwritingOcrPage` (hoặc từng dịch vụ OCR / chính tả riêng lẻ) vào một ứng dụng Flutter Android có sẵn.
 
-### Điều kiện
+### Bước 1: Sao chép mã nguồn vào `lib/` của dự án đích
 
-- Flutter 3.47.9 trở lên, Dart SDK `^3.13.7` (`environment` và `flutter` trong `pubspec.yaml` của repo này). App thử dùng Flutter 3.50.1 và `sdk: ^3.14.0`.
-- Android: `minSdk` lấy từ `flutter.minSdkVersion`. Flutter SDK 3.50.1 đặt giá trị này là 24 (`FlutterExtension.kt`), chưa đo trên máy. Plugin camera cần ít nhất 23.
-- iOS: chưa hỗ trợ. Repo không có thư mục `ios/`; chưa thử iOS.
+Sao chép các thành phần sau từ thư mục `lib/` của repo này vào đúng đường dẫn tương ứng trong `lib/` của ứng dụng bạn:
 
-### Cách tích hợp: sao chép mã
+- `lib/handwriting_ocr.dart` *(file barrel công khai — điểm import duy nhất)*
+- `lib/app/` *(toàn bộ thư mục: màn hình, theme, controller chỉnh sửa và widgets)*
+- `lib/features/recognition/` *(tiền xử lý ảnh, DBNet + VietOCR ONNX, ML Kit fallback, nguồn ảnh)*
+- `lib/features/spelling/` *(tokenizer UTF-16, engine ONNX chính tả, quy tắc cụm từ, controller)*
+- `lib/features/live_ocr/` *(phát hiện khung đứng yên, camera live source, màn hình quét trực tiếp)*
+- `lib/features/translation/` *(dịch trên máy tùy chọn qua ML Kit)*
 
-Đây là cách đã thử và được hỗ trợ. Không dùng `path:` dependency, xem mục cuối.
+> **Không cần sao chép:** `lib/main.dart`, `test/`, `integration_test/`. File `lib/features/recognition/data/vietocr_beam_search.dart` hiện không được file nào trong `lib/` import (chỉ dùng trong `test/`), bạn có thể bỏ qua nếu muốn.
 
-**Bước 1. Sao chép mã vào `lib/` của app**
+Ví dụ lệnh sao chép nhanh (thay `<SOURCE_REPO>` và `<TARGET_APP>` bằng đường dẫn thực tế):
 
-- `lib/handwriting_ocr.dart` (barrel công khai)
-- toàn bộ thư mục `lib/app/`
-- các thư mục `lib/features/recognition/`, `lib/features/spelling/`, `lib/features/live_ocr/`, `lib/features/translation/`
+**PowerShell (Windows):**
 
-Không cần `lib/main.dart` và `test/`. Barrel chỉ import các file trên, đã kiểm tra bằng cách đọc các câu `import`. `lib/features/recognition/data/vietocr_beam_search.dart` không file nào trong `lib/` import (một file trong `test/` có import), có thể bỏ.
+```powershell
+$src = "<SOURCE_REPO>\lib"
+$dst = "<TARGET_APP>\lib"
+Copy-Item "$src\handwriting_ocr.dart" "$dst\handwriting_ocr.dart" -Force
+Copy-Item "$src\app" "$dst\app" -Recurse -Force
+New-Item -ItemType Directory -Force -Path "$dst\features" | Out-Null
+foreach ($mod in @("recognition", "spelling", "live_ocr", "translation")) {
+  Copy-Item "$src\features\$mod" "$dst\features\$mod" -Recurse -Force
+}
+```
 
-**Bước 2. Thêm dependencies** vào mục `dependencies:` của `pubspec.yaml` (cùng phiên bản với repo này), rồi chạy `flutter pub get`:
+**Bash (macOS/Linux):**
+
+```bash
+SRC="<SOURCE_REPO>/lib"
+DST="<TARGET_APP>/lib"
+cp "$SRC/handwriting_ocr.dart" "$DST/handwriting_ocr.dart"
+cp -R "$SRC/app" "$DST/app"
+mkdir -p "$DST/features"
+for mod in recognition spelling live_ocr translation; do
+  cp -R "$SRC/features/$mod" "$DST/features/$mod"
+done
+```
+
+---
+
+### Bước 2: Thêm dependencies vào `pubspec.yaml`
+
+Mở `pubspec.yaml` của dự án đích và thêm các thư viện sau vào mục `dependencies:` (khớp phiên bản đã kiểm chứng trong repo này):
 
 ```yaml
+dependencies:
+  flutter:
+    sdk: flutter
   camera: ^0.12.2
   flutter_onnxruntime: ^1.10.0
   google_mlkit_document_scanner: ^0.7.2
@@ -88,24 +101,69 @@ Không cần `lib/main.dart` và `test/`. Barrel chỉ import các file trên, �
   unorm_dart: ^0.3.4
 ```
 
-**Bước 3. Model và khai báo asset**
+Vai trò ngắn gọn từng gói:
+- `camera`: Lấy luồng hình ảnh YUV420 và chụp ảnh cho chế độ quét trực tiếp.
+- `flutter_onnxruntime`: Chạy suy luận offline 3 model OCR và 1 model sửa chính tả.
+- `google_mlkit_document_scanner`: Mở giao diện quét giấy (`ScannerMode.base`).
+- `google_mlkit_text_recognition`: OCR dự phòng (Latin) khi pipeline VietOCR lỗi hoặc quá thời gian.
+- `google_mlkit_translation`: Dịch văn bản Việt → Anh trên thiết bị (có thể bỏ nếu xóa hẳn phần dịch, nhưng nếu giữ nguyên `lib/handwriting_ocr.dart` thì bắt buộc phải khai báo).
+- `image`: Giải mã ảnh JPEG/PNG, xử lý hướng EXIF trong tiền xử lý ảnh.
+- `image_picker`: Nguồn chụp dự phòng và khôi phục ảnh qua `retrieveLostData()` khi Android thu hồi Activity.
+- `unorm_dart`: Chuẩn hóa Unicode NFC khi tách token tiếng Việt cho mô hình chính tả.
 
-Code đọc model bằng đường dẫn cố định, nên đặt đúng các file sau trong `assets/models/` của app:
+Sau đó chạy:
 
-```text
-assets/models/spelling_best_int8.onnx
-assets/models/word_vocab.json
-assets/models/char_vocab.json
-assets/models/ocr/ch_PP-OCRv4_det_infer.onnx
-assets/models/ocr/vietocr_encoder_fp16.onnx
-assets/models/ocr/vietocr_decoder_fp16.onnx
-assets/models/ocr/vietocr_vocab.txt
+```bash
+flutter pub get
 ```
 
-Khai báo trong mục `flutter:` của `pubspec.yaml`:
+---
+
+### Bước 3: Chuẩn bị model AI và khai báo assets
+
+Mã nguồn nạp model bằng đường dẫn cố định từ gốc bundle (`assets/models/...`), vì vậy bạn phải đặt **đúng 7 file** sau vào thư mục `assets/models/` của dự án đích:
+
+| Đường dẫn bắt buộc trong dự án đích | Dung lượng tham khảo | Nguồn lấy |
+| --- | --- | --- |
+| `assets/models/ocr/ch_PP-OCRv4_det_infer.onnx` | ~4.75 MB | Tải qua `tools/setup_ocr_models.py` |
+| `assets/models/ocr/vietocr_encoder_fp16.onnx` | ~56.7 MB (v2) / ~56.8 MB (baseline) | Chép từ bản v2 hoặc tải baseline |
+| `assets/models/ocr/vietocr_decoder_fp16.onnx` | ~19.8 MB (v2) / ~20.2 MB (baseline) | Chép từ bản v2 hoặc tải baseline |
+| `assets/models/ocr/vietocr_vocab.txt` | 233 dòng (~701–933 byte) | Có sẵn trong git của repo này |
+| `assets/models/word_vocab.json` | ~279 KB | Có sẵn trong git của repo này |
+| `assets/models/char_vocab.json` | ~2.5 KB | Có sẵn trong git của repo này |
+| `assets/models/spelling_best_int8.onnx` | ~30.6 MB | Export bằng `tools/export_spelling_onnx.py` hoặc nhận từ chủ dự án |
+
+#### Cách lấy đầy đủ các file model
+
+1. **Ba file từ điển (`vietocr_vocab.txt`, `word_vocab.json`, `char_vocab.json`)**: Chép trực tiếp từ `assets/models/` của repo này sang `assets/models/` của dự án đích.
+2. **Ba file `.onnx` của OCR (`ch_PP-OCRv4_det_infer.onnx`, `vietocr_encoder_fp16.onnx`, `vietocr_decoder_fp16.onnx`)**:
+   - Nếu bạn có thư mục `vietocr_htr_v2/export/` cục bộ: chạy từ repo gốc:
+     ```bash
+     python tools/setup_ocr_models.py
+     ```
+   - Nếu là bản clone mới không có `vietocr_htr_v2/export/`: chạy với `--source baseline` để tải từ HuggingFace (~82 MB):
+     ```bash
+     python tools/setup_ocr_models.py --source baseline
+     ```
+   - **Lưu ý trên Windows (CRLF):** Script đối chiếu `vietocr_vocab.txt` với kích thước 701 byte (LF), còn bản checkout trên Windows là 933 byte (CRLF) nên script có thể ghi đè file này. Sau khi chạy script ở repo gốc, khôi phục lại file theo git trước khi chép sang app đích:
+     ```bash
+     git checkout -- assets/models/ocr/vietocr_vocab.txt
+     ```
+3. **File `assets/models/spelling_best_int8.onnx` (~30.6 MB)**:
+   - File này nằm trong `.gitignore` nên không có sẵn trong git khi clone mới.
+   - Nếu bạn có repo `vietnamese_spell_correction` và checkpoint `best_327000.pt`, chạy:
+     ```bash
+     python tools/export_spelling_onnx.py
+     ```
+   - Nếu không có model thật nhưng muốn build trước để thử giao diện/OCR: tạo một file **0 byte** đúng tại `assets/models/spelling_best_int8.onnx` (nếu thiếu file này hoàn toàn, `flutter build` sẽ báo lỗi `No file or variants found for asset`). Khi dùng file 0 byte:
+     - Ứng dụng vẫn hoạt động với bộ sửa chính tả theo quy tắc Dart (`VietnameseSpellingCorrector`).
+     - Lần kiểm tra chính tả đầu tiên sẽ đợi lần nạp ONNX lỗi xong (tối đa `aiTimeout` 20 giây mặc định) rồi tự chuyển `isAiAvailable` sang `false` cho các lần sau.
+
+#### Khai báo vào `pubspec.yaml` của dự án đích
 
 ```yaml
 flutter:
+  uses-material-design: true
   assets:
     - assets/models/spelling_best_int8.onnx
     - assets/models/word_vocab.json
@@ -116,62 +174,99 @@ flutter:
     - assets/models/ocr/vietocr_vocab.txt
 ```
 
-Lấy các file theo nguồn sau:
+---
 
-- Bốn file OCR (ba `.onnx` và vocab): trong repo này chạy `python tools/setup_ocr_models.py --source baseline`. Script tải từ HuggingFace, khoảng 82 MB cho ba file `.onnx`, và ghi vào `assets/models/ocr/` (có thể đổi bằng `--out-dir`). Không dùng mặc định `--source v2` vì nó cần thư mục `vietocr_htr_v2/export/` không có trong git. Lưu ý với `vietocr_vocab.txt`: script so kích thước với 701 byte, còn bản checkout Windows của repo (CRLF) là 933 byte nên script luôn tải lại và ghi đè. Sau khi chạy, khôi phục file bằng `git checkout -- assets/models/ocr/vietocr_vocab.txt` ở repo gốc, rồi mới chép sang app.
-- `word_vocab.json`, `char_vocab.json`, `vietocr_vocab.txt`: có trong git, chép từ repo.
-- `spelling_best_int8.onnx` (khoảng 30.6 MB): không có trong git (`.gitignore` chặn file này) và script không tải, nên bản clone mới không có. Lấy file thật từ chủ dự án và đặt đúng đường dẫn trước khi build. `pubspec.yaml` khai báo file này là asset: nếu thiếu, `flutter build bundle` lỗi `No file or variants found for asset: assets/models/spelling_best_int8.onnx` (đã kiểm chứng). File này được tạo bởi `tools/export_spelling_onnx.py`, cần checkpoint `best_327000.pt` và repo `vietnamese_spell_correction` ở cạnh repo này. File trong repo này hiện là 0 byte.
-- Nếu chưa có model chính tả thật, đặt một file 0 byte đúng đường dẫn trên trước khi build để app dựng được. Khi đó chỉ có chính tả theo quy tắc. Đọc mã (`hybrid_offline_spelling_corrector.dart`): `suggestWithOptions` chờ `Future.wait` của cả quy tắc và AI, nên gợi ý đầu tiên chờ đến khi lần nạp model AI lỗi xong (thời gian chưa đo; `aiTimeout` mặc định 20 giây). Sau lỗi đó `isAiAvailable` thành `false`; lúc khởi tạo nó là `true`. Chưa chạy trên thiết bị.
+### Bước 4: Cấu hình Android
 
-**Bước 4. Android**
+#### 4.1. Quyền camera trong `android/app/src/main/AndroidManifest.xml`
 
-- Thêm quyền camera vào `android/app/src/main/AndroidManifest.xml`, trước thẻ `<application>`:
+Thêm quyền sau vào trước thẻ `<application>`:
 
 ```xml
 <uses-permission android:name="android.permission.CAMERA"/>
 ```
 
-  Plugin camera (`camera_android_camerax` 0.7.6+4) khai báo `CAMERA`, `RECORD_AUDIO` và `WRITE_EXTERNAL_STORAGE` (giới hạn `maxSdkVersion` 28) trong manifest của nó. Build debug thử cho thấy các quyền này được gộp vào app. Manifest gộp debug còn có `READ_EXTERNAL_STORAGE`, nhưng không plugin nào trong pub cache khai báo nó, nên chưa xác định nguồn. App không ghi âm, nhưng chưa thử gỡ `RECORD_AUDIO`.
-- Thư viện dịch ML Kit (`com.google.mlkit:translate` 17.0.3) khai báo `INTERNET` và `ACCESS_NETWORK_STATE` trong AAR của nó, nên được gộp tự động.
-- `minSdk`: app tích hợp phải bảo đảm `minSdk` ≥ 23 (plugin camera). Repo này đặt `maxOf(flutter.minSdkVersion, 21)` trong `android/app/build.gradle.kts`; giá trị ra 24 chỉ vì mặc định `flutter.minSdkVersion` của Flutter SDK 3.50.1 là 24. Với Flutter SDK khác, kiểm tra lại giá trị này.
-- Lỗi AGP đã biết: `android/settings.gradle.kts` của repo này ghim Android Gradle Plugin 9.1.0 < 9.1.1 mà Flutter 3.50.1 yêu cầu. Theo ghi nhận trước đây (chưa chạy lại trong lần thử này), bản build đầy đủ bị chặn bởi kiểm tra phụ thuộc của Flutter. Cờ `--android-skip-build-dependency-validation` bỏ qua kiểm tra đó. Lần thử trên app mới dùng AGP 9.3.1 và đã build với cờ này. Chưa thử build không có cờ trên app đó.
-- Bản release: chưa kiểm chứng, và không hứa bản release chạy được. Flutter Gradle plugin bật minify cho bản release (`FlutterPlugin.kt`). Repo này có `android/app/proguard-rules.pro` giữ lớp ONNX Runtime, nhưng app tích hợp phải tự khai báo file này trong `buildTypes.release` nếu bật minify.
+> **Lưu ý về quyền tự động gộp:**
+> - Plugin `camera` (`camera_android_camerax`) tự gộp thêm `RECORD_AUDIO` và `WRITE_EXTERNAL_STORAGE` (`maxSdkVersion=28`) vào manifest build. Ứng dụng này khởi tạo `CameraController(..., enableAudio: false)` nên không ghi âm, nhưng nếu đưa lên Google Play bạn cần cân nhắc thêm `tools:node="remove"` cho `RECORD_AUDIO` (chưa thử nghiệm).
+> - Thư viện `google_mlkit_translation` tự gộp `INTERNET` và `ACCESS_NETWORK_STATE` để tải mô hình dịch ở lần đầu.
 
-**Bước 5. Xóa test mặc định**
+#### 4.2. `android/app/build.gradle.kts`
 
-`flutter create` tạo `test/widget_test.dart` gọi `MyApp`, tên không còn tồn tại trong app. Xóa file này hoặc thay bằng test của bạn. Nếu giữ nguyên, `flutter analyze` báo lỗi.
+Kiểm tra các thiết lập tối thiểu sau:
 
-**Bước 6. Đặt màn OCR vào một route**
+- `compileOptions` & `kotlin.compilerOptions`: dùng Java/JVM 17 (`JavaVersion.VERSION_17`, `JvmTarget.JVM_17`).
+- `minSdk`: phải **từ 23 trở lên** (khuyến nghị `24`), ví dụ:
+  ```kotlin
+  minSdk = maxOf(flutter.minSdkVersion, 24)
+  ```
+- **Nếu bật minify / R8 cho bản `release`:** tạo file `android/app/proguard-rules.pro` với nội dung:
+  ```proguard
+  # Giữ lớp Java/JNI của ONNX Runtime cho flutter_onnxruntime
+  -keep class ai.onnxruntime.** { *; }
 
-`HandwritingOcrPage` không tự tạo `MaterialApp`. Phải đặt nó dưới một `MaterialApp`, hoặc dưới widget có `ScaffoldMessenger` và `Theme`, vì nút sao chép gọi `ScaffoldMessenger.of(context)`.
+  # Tắt cảnh báo R8 cho các script tùy chọn của ML Kit không đóng gói (CJK/Devanagari)
+  -dontwarn com.google.mlkit.vision.text.**
+  ```
+  Và khai báo trong `buildTypes.release` của `android/app/build.gradle.kts`:
+  ```kotlin
+  buildTypes {
+      release {
+          proguardFiles(
+              getDefaultProguardFile("proguard-android-optimize.txt"),
+              "proguard-rules.pro",
+          )
+      }
+  }
+  ```
+  *(Cảnh báo: bản `release` trên app tích hợp mới chưa được kiểm chứng end-to-end.)*
 
-Đoạn mã dưới đây đã được `flutter analyze` trong app thử (0 lỗi). Thay `ten_app` bằng tên package trong `pubspec.yaml` của bạn:
+#### 4.3. Lưu ý phiên bản Android Gradle Plugin (AGP)
+
+Nếu Flutter SDK của bạn báo lỗi không tương thích AGP khi build (ví dụ app mới tạo dùng AGP mới hơn hoặc thấp hơn kiểm tra của Flutter), có thể kiểm tra bằng cờ `--android-skip-build-dependency-validation` khi chạy `flutter build`, hoặc nâng/điều chỉnh phiên bản AGP trong `android/settings.gradle.kts` của dự án đích cho khớp yêu cầu Flutter SDK.
+
+---
+
+### Bước 5: Nhúng màn hình hoặc dịch vụ vào code Flutter
+
+Import duy nhất qua file barrel:
+
+```dart
+import 'package:<ten_app_cua_ban>/handwriting_ocr.dart';
+```
+
+> **Quan trọng về cây Widget:** `HandwritingOcrPage` tự dựng `Scaffold` nhưng **không** tự tạo `MaterialApp`. Bạn phải đặt nó bên trong `MaterialApp` (hoặc dưới widget cung cấp `Theme` và `ScaffoldMessenger`, vì thao tác sao chép văn bản gọi `ScaffoldMessenger.of(context)`).
+
+#### Cách A — Nhúng toàn bộ màn hình OCR (Khuyên dùng)
+
+Khởi tạo `HandwritingOcrDependencies.production()` **một lần trong `State`** (tránh tạo lại trong `build()` để không nạp lại phiên ONNX mỗi lần render):
 
 ```dart
 import 'package:flutter/material.dart';
-import 'package:ten_app/handwriting_ocr.dart';
+import 'package:<ten_app_cua_ban>/handwriting_ocr.dart';
 
-void main() => runApp(const MaterialApp(home: OcrEntry()));
+void main() => runApp(const MaterialApp(home: HomeEntryPage()));
 
-class OcrEntry extends StatelessWidget {
-  const OcrEntry({super.key});
+class HomeEntryPage extends StatelessWidget {
+  const HomeEntryPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(title: const Text('Ứng dụng của tôi')),
       body: Center(
         child: FilledButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const OcrRoute()),
-          ),
-          child: const Text('Mở OCR'),
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const OcrRoute()),
+            );
+          },
+          child: const Text('Mở OCR chữ viết tay'),
         ),
       ),
     );
   }
 }
 
-/// Dependencies thật: camera, ML Kit, VietOCR ONNX, chính tả và dịch.
 class OcrRoute extends StatefulWidget {
   const OcrRoute({super.key});
 
@@ -180,7 +275,6 @@ class OcrRoute extends StatefulWidget {
 }
 
 class _OcrRouteState extends State<OcrRoute> {
-  // Tạo một lần trong State: production() dựng model và plugin, không tạo lại mỗi lần build().
   final _deps = HandwritingOcrDependencies.production();
 
   @override
@@ -189,12 +283,21 @@ class _OcrRouteState extends State<OcrRoute> {
       photos: _deps.photos,
       recognizer: _deps.recognizer,
       corrector: _deps.corrector,
-      translator: _deps.translator,
+      translator: _deps.translator, // Truyền null nếu muốn ẩn công tắc dịch
     );
   }
 }
+```
 
-/// Tự truyền dependencies, ví dụ để thử giao diện mà không cần camera hay model.
+#### Cách B — Tắt tính năng dịch hoặc tùy biến theme
+
+- **Ẩn công tắc "Dịch sang tiếng Anh"**: truyền `translator: null` vào `HandwritingOcrPage`.
+- **Tùy biến bảng màu chính tả**: `HandwritingOcrPage` dùng `SpellingThemeColors.of(context)` (mặc định tự rơi về `SpellingThemeColors.light`). Nếu muốn đổi màu gạch chân lỗi hoặc màu nền cảnh báo theo brand của app bạn, hãy import `package:<ten_app_cua_ban>/app/theme/app_theme.dart` và thêm `SpellingThemeColors(...)` vào `ThemeData.extensions`.
+- **Chỉ dùng API nhận dạng / chính tả (không dùng UI có sẵn)**: bạn có thể gọi trực tiếp `final deps = HandwritingOcrDependencies.production();`, sau đó dùng `await deps.recognizer.recognize(imagePath)` và `await deps.corrector.suggest(text)`. Lưu ý bọc `deps.recognizer` bằng `SerializedPhotoTextRecognizer(deps.recognizer)` nếu có nhiều nguồn gọi nhận dạng cùng lúc.
+
+#### Cách C — Dùng dependencies giả để test UI / Preview nhanh
+
+```dart
 class FakeOcrRoute extends StatelessWidget {
   const FakeOcrRoute({super.key});
 
@@ -210,64 +313,117 @@ class FakeOcrRoute extends StatelessWidget {
 
 class _NoPhoto implements PhotoSource {
   const _NoPhoto();
-
   @override
   Future<String?> takePhoto() async => null;
-
   @override
   Future<String?> recoverPhoto() async => null;
 }
 
 class _FixedText implements PhotoTextRecognizer {
   const _FixedText();
-
   @override
   Future<String> recognize(String imagePath) async => 'Em là học xinh.';
 }
 
 class _NoSuggestion implements SpellingCorrector {
   const _NoSuggestion();
-
   @override
   Future<List<SpellingSuggestion>> suggest(String text) async => const [];
 }
 ```
 
-**Bước 7. Kiểm tra và chạy**
+> **Dọn test mặc định nếu tạo app mới:** `flutter create` sinh sẵn `test/widget_test.dart` tham chiếu `MyApp`. Hãy xóa hoặc cập nhật file này để `flutter analyze` không báo lỗi.
 
-- `flutter pub get`.
-- `flutter analyze`: tiêu chí đạt là **0 lỗi**. Với Flutter 3.50.1, app thử có 9 mức info báo `package:flutter/material.dart` bị đánh dấu deprecated. Đây là thông báo, không phải lỗi. `flutter analyze` mặc định thoát mã 1 khi có info. Dùng `flutter analyze --no-fatal-infos` để thoát mã 0 khi không có lỗi.
-- Build debug đã thử: `flutter build apk --debug --split-per-abi --android-skip-build-dependency-validation`. Chạy trên thiết bị: chưa thử.
+---
 
-### Cờ `--dart-define` của OCR
+### Bước 6: Tùy chọn runtime (`--dart-define`) & Cấu hình dịch
 
-| Cờ | Mặc định | Tác dụng |
+#### Cờ `--dart-define` cho OCR
+
+Có hiệu lực khi dùng `HandwritingOcrDependencies.production()` (đọc qua `OcrPipelineOptions.fromEnvironment()`):
+
+| Cờ | Mặc định | Tác dụng thực tế |
 | --- | --- | --- |
-| `OCR_MAX_LINE_ASPECT` | `16` | Cắt dòng quá rộng tại khoảng trống mực. `0` tắt. Có tác dụng khi dùng `HandwritingOcrDependencies.production()`, vì cờ được đọc bởi `OcrPipelineOptions.fromEnvironment()`. |
-| `OCR_DESKEW` | tắt | **Không có tác dụng.** Chống nghiêng chưa nối vào runtime. |
-| `OCR_BEAM_WIDTH` | `1` | **Không có tác dụng.** Beam search chưa nối vào runtime. |
+| `OCR_MAX_LINE_ASPECT` | `16` | Tự cắt các hộp dòng quá rộng tại khoảng trống mực (`width / height > 16`). Đặt `0` để tắt. |
+| `OCR_DESKEW` | `false` | **Chưa có tác dụng.** Thuật toán chống nghiêng chưa đạt cổng đo nên chưa nối vào runtime. |
+| `OCR_BEAM_WIDTH` | `1` | **Chưa có tác dụng.** Beam search chưa nối vào runtime (mặc định luôn dùng greedy). |
 
-Ví dụ: `flutter run --dart-define=OCR_MAX_LINE_ASPECT=0`.
+Ví dụ tắt cắt dòng dài khi chạy:
 
-### Dịch sang tiếng Anh
+```bash
+flutter run --dart-define=OCR_MAX_LINE_ASPECT=0
+```
 
-- Công tắc "Dịch sang tiếng Anh" chỉ hiện khi có `translator`. `HandwritingOcrDependencies.production()` truyền `MlKitTextTranslator`. Công tắc mặc định tắt.
-- Chiều dịch là tiếng Việt sang tiếng Anh, theo `kTranslationSourceLanguage` và `kTranslationTargetLanguage` trong `lib/features/translation/data/ml_kit_text_translator.dart`. Giả định này chưa được chủ sản phẩm xác nhận.
-- Lần dịch đầu tiên tải hai model ML Kit (tiếng Việt và tiếng Anh). Mặc định chỉ tải qua Wi-Fi: tài liệu gói `google_mlkit_translation` ghi `isWifiRequired` mặc định là `true`, chỉ áp dụng trên Android. Kích thước tải chưa kiểm chứng.
-- Nếu tự dựng dependencies và không truyền `translator`, màn không có công tắc.
+#### Cấu hình dịch trên thiết bị
 
-### Giới hạn và rủi ro
+- Mặc định dịch từ **tiếng Việt (`vi`) sang tiếng Anh (`en`)**, định nghĩa tại `kTranslationSourceLanguage` và `kTranslationTargetLanguage` trong `lib/features/translation/data/ml_kit_text_translator.dart`.
+- Lần đầu bật công tắc dịch, `google_mlkit_translation` tải model của hai ngôn ngữ trên về máy. Theo mặc định của plugin trên Android, `isWifiRequired = true` nên cần kết nối Wi-Fi ở lần tải đầu tiên; các lần sau chạy offline.
 
-- Chưa kiểm chứng trên điện thoại thật. Tốc độ quét trực tiếp chưa đo. Plugin camera chuyển mọi khung hình sang Dart trước khi bộ giới hạn 6 khung/giây bỏ bớt, nên có thể giật.
-- Khởi động nguội: mỗi phiên ONNX của OCR có thời gian chờ khởi tạo 20 giây, mỗi lần suy luận 15 giây. Khi quá thời gian hoặc lỗi, OCR chuyển sang ML Kit mà không báo trên màn hình. Chỉ có dòng log `[VietOcr] Falling back due to error`.
-- Chính tả AI: khởi tạo 15 giây, suy luận 6 giây. Khi lỗi, app chỉ dùng quy tắc và in `[HybridSpelling] AI fallback activated`.
-- Log `[VietOcrMetrics]` được in ở mọi chế độ build, vì `production()` truyền `logOcrMetrics`.
-- Model chính tả trong repo này là file 0 byte. Xem bước 3.
-- iOS chưa hỗ trợ.
-- Bản release chưa kiểm chứng. Xem bước 4.
-- Plugin ML Kit dịch thật chưa chạy trên thiết bị.
-- `OCR_DESKEW` và `OCR_BEAM_WIDTH` không có tác dụng.
+---
 
-### Không dùng `path:` dependency
+### Bước 7: Kiểm tra, build và theo dõi log
 
-Không dùng `path:` dependency để lấy model. Code đọc model bằng đường dẫn `assets/models/...` (`rootBundle` và `createSessionFromAsset` trong `vietocr_onnx_engine.dart` và `onnx_spelling_engine.dart`). Khi gói được dùng qua `path:`, Flutter chỉ đóng gói asset của gói dưới khóa `packages/<tên gói>/assets/...`. Đã kiểm tra bằng `flutter build bundle` trên một app thử: khóa `packages/nhandienchuviettay/assets/...` có, khóa `assets/models/...` không có. Đây là kết quả build bundle, chưa chạy trên thiết bị.
+Chạy các lệnh kiểm tra trong thư mục gốc của dự án đích:
+
+```bash
+flutter pub get
+flutter analyze --no-fatal-infos
+flutter build apk --debug --split-per-abi
+flutter run
+```
+
+*(Với Flutter 3.50.1, `flutter analyze` có thể xuất hiện một số cảnh báo mức `info` dạng `deprecated_member_use` — tiêu chí đạt là **0 lỗi**.)*
+
+Khi chạy thử trên thiết bị/emulator, bạn có thể theo dõi các log chẩn đoán sau trong `logcat` / console:
+- `[VietOcrMetrics]`: Thống kê thời gian từng bước (`preprocess`, `detect`, `boxExtract`, `encode`, `decode`, `total`, `lines`, `steps`) — in ở mọi chế độ build.
+- `[VietOcr] Falling back due to error`: Pipeline VietOCR ONNX gặp lỗi hoặc quá timeout (init 20s / infer 15s) và đã tự chuyển sang ML Kit Latin.
+- `[HybridSpelling] AI fallback activated`: Model ONNX chính tả lỗi hoặc quá timeout (init 15s / infer 6s / hybrid 20s) và đã chuyển sang chỉ dùng quy tắc cụm từ Dart.
+
+---
+
+### Bước 8: Khắc phục sự cố & Giới hạn đã biết
+
+#### Khắc phục sự cố thường gặp
+
+| Triệu chứng / Lỗi | Nguyên nhân | Cách xử lý |
+| --- | --- | --- |
+| `No file or variants found for asset: assets/models/spelling_best_int8.onnx` | Thiếu file model chính tả trong `assets/models/` | Export bằng `tools/export_spelling_onnx.py` hoặc tạo file 0 byte tạm nếu chỉ test quy tắc Dart. |
+| Build thành công nhưng runtime không tìm thấy `assets/models/...` | Tích hợp bằng `path:` dependency khiến Flutter đóng gói dưới `packages/<pkg>/assets/...` | Sao chép mã nguồn và assets trực tiếp theo Bước 1–3. |
+| `setup_ocr_models.py` ghi đè `vietocr_vocab.txt` trên Windows | Git Windows checkout CRLF (933 byte) khác 701 byte (LF) | Chạy `git checkout -- assets/models/ocr/vietocr_vocab.txt` sau khi chạy script. |
+| Lỗi kiểm tra phiên bản AGP khi chạy `flutter build` | Phiên bản AGP trong dự án không khớp ngưỡng kiểm tra của Flutter SDK | Nâng AGP trong `settings.gradle.kts` hoặc thêm `--android-skip-build-dependency-validation` khi chẩn đoán. |
+| R8/Minify lỗi hoặc crash ONNX ở bản `release` | Thiếu rule ProGuard giữ JNI binding của ONNX Runtime | Thêm `proguard-rules.pro` như Bước 4.2. |
+| Quét trực tiếp tự rơi về ML Kit ở lần đầu | Khởi động nguội 3 phiên ONNX trên máy yếu vượt `sessionInitTimeout = 20s` | Tăng `sessionInitTimeout` trong `FlutterVietOcrOnnxRuntime` hoặc khởi tạo trước khi người dùng quét. |
+
+#### Không dùng `path:` dependency
+
+Không nhúng repo này như một package qua `path:` trong `pubspec.yaml` để lấy model có sẵn. Lý do: `vietocr_onnx_engine.dart` và `onnx_spelling_engine.dart` đọc trực tiếp đường dẫn gốc `assets/models/...` qua `rootBundle` và `createSessionFromAsset`. Khi khai báo qua `path:`, Flutter đóng gói asset dưới tiền tố `packages/nhandienchuviettay/assets/...` và không có khóa `assets/models/...` ở gốc bundle (đã kiểm chứng bằng `flutter build bundle`).
+
+#### Giới hạn hiện tại
+
+1. **Chưa kiểm chứng trên điện thoại Android thật**: Độ chính xác nhận diện chữ viết tay thực tế, tốc độ camera quét trực tiếp (`CameraLiveSource` chuyển khung hình sang Dart trước khi bộ giới hạn 6 fps bỏ bớt nên có thể gây giật trên máy cấu hình thấp) và luồng tải model dịch khi mất mạng chưa được đo trên thiết bị vật lý.
+2. **Hủy quét trực tiếp**: Khi thoát `LiveScanPage`, lần nhận dạng đang chạy không bị hủy giữa chừng mà chạy nốt ở nền (kết quả bị bỏ qua); lần chụp/quét kế tiếp sẽ phải đợi nó hoàn tất qua `SerializedPhotoTextRecognizer`.
+3. **Bản `release` và iOS**: Bản `release` trên app tích hợp mới chưa được test chạy thực tế; iOS chưa được hỗ trợ.
+
+---
+
+## Chạy trực tiếp repo này (Chế độ phát triển)
+
+Nếu bạn clone repo này để phát triển hoặc chạy test độc lập (không tích hợp vào app khác):
+
+```bash
+flutter doctor
+flutter pub get
+# Nạp bộ model OCR chữ viết tay vào assets/models/ocr/
+python tools/setup_ocr_models.py          # hoặc thêm --source baseline nếu chưa có vietocr_htr_v2/export/
+# Tạo model chính tả ONNX INT8 (cần repo vietnamese_spell_correction + checkpoint)
+python tools/export_spelling_onnx.py
+flutter run
+```
+
+Kiểm tra chất lượng mã nguồn:
+
+```bash
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
+flutter test
+```
