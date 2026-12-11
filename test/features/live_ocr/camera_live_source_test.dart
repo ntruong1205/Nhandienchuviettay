@@ -135,4 +135,27 @@ void main() {
       );
     });
   });
+
+  group('focusAt', () {
+    test('clampNormalizedPoint giới hạn tọa độ về đoạn [0.0, 1.0]', () {
+      expect(
+        CameraLiveSource.clampNormalizedPoint(-0.2, 1.5),
+        const Offset(0.0, 1.0),
+      );
+      expect(
+        CameraLiveSource.clampNormalizedPoint(0.35, 0.75),
+        const Offset(0.35, 0.75),
+      );
+    });
+
+    test(
+      'focusAt trên nguồn chưa khởi tạo hoặc đã dispose không ném lỗi',
+      () async {
+        final source = CameraLiveSource();
+        await source.focusAt(0.5, 0.5);
+        await source.dispose();
+        await source.focusAt(0.5, 0.5);
+      },
+    );
+  });
 }

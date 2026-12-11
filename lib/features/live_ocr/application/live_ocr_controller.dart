@@ -7,42 +7,28 @@ import '../domain/live_camera_source.dart';
 import 'frame_stability_detector.dart';
 
 enum LiveOcrStatus {
-  starting,
+  ready,
   waitingForStillCamera,
   reading,
   showing,
-  paused,
+  noText,
   error,
 }
 
-/// Quét chữ từ luồng camera khi máy đứng yên và cảnh đã đổi.
+/// Điều khiển phiên quét chữ trực tiếp theo luồng chủ động:
+/// mở ở trạng thái [LiveOcrStatus.ready] để người dùng canh khung và lấy nét,
+/// chỉ quét một lần khi gọi [beginScan] và chờ máy đứng yên, rồi dừng hẳn sau kết quả
+/// cho tới khi người dùng gọi [resetToFraming].
 ///
-/// Chỉ một lần chụp và nhận dạng chạy tại một thời điểm, không xếp hàng.
-/// Sau [idlePause] không đổi cảnh thì tạm dừng cho tới khi cảnh đổi hoặc [resume].
-///
-/// Lỗi luồng khung hình là vĩnh viễn: sau đó không quét, [resume] không khôi phục,
-/// muốn tiếp tục phải tạo controller mới. Khung sai độ dài là lỗi tạm: khung đúng kế tiếp xoá lỗi.
+/// Lỗi luồng khung hình là vĩnh viễn: sau đó không quét, [beginScan] và [resetToFraming]
+/// không khôi phục, muốn tiếp tục phải tạo controller mới. Khung sai độ dài khi đang chờ
+/// quét là lỗi tạm: khung đúng kế tiếp xoá lỗi.
 final class LiveOcrController extends ChangeNotifier {
-  LiveOcrController({
-    required this.camera,
-    required this.recognizer,
-    this.minInterval = const Duration(milliseconds: 1500),
-    this.idlePause = const Duration(seconds: 30),
-    this.now = DateTime.now,
-  });
+  LiveOcrController({required this.camera, required this.recognizer});
 
   final LiveCameraSource camera;
 
   final PhotoTextRecognizer recognizer;
-
-  /// Khoảng tối thiểu giữa hai lần bắt đầu quét.
-  final Duration minInterval;
-
-  /// Thời gian không đổi cảnh và không quét thì tạm dừng.
-  final Duration idlePause;
-
-  /// Đồng hồ, tiêm vào để kiểm thử.
-  final DateTime Function() now;
 
   final FrameStabilityDetector _detector = FrameStabilityDetector();
 
@@ -54,38 +40,56 @@ final class LiveOcrController extends ChangeNotifier {
   bool _streamFailed = false;
   bool _frameFault = false;
   bool _notifierDisposed = false;
-  bool _forceNextScan = false;
-  DateTime? _lastScanStart;
-  late DateTime _lastActivity;
 
-  LiveOcrStatus _status = LiveOcrStatus.starting;
+  LiveOcrStatus _status = LiveOcrStatus.ready;
   String _text = '';
   Object? _error;
 
   LiveOcrStatus get status => _status;
 
-  /// Kết quả nhận dạng gần nhất có nội dung.
+  /// Kết quả nhận dạng gần nhất có nội dung; rỗng khi ở trạng thái canh khung hoặc chưa có chữ.
   String get text => _text;
 
-  /// Lỗi của lần quét gần nhất, null nếu lần đó thành công.
+  /// Lỗi của lần quét gần nhất, null nếu chưa lỗi hoặc đã đặt lại.
   Object? get error => _error;
 
   void start() {
     if (_started || _disposed) return;
     _started = true;
-    _lastActivity = now();
     _subscription = camera.frames.listen(_onFrame, onError: _onFrameError);
   }
 
-  /// Quét lại ở khung đứng yên kế tiếp, dù cảnh không đổi.
-  /// Không khôi phục được khi luồng khung hình đã lỗi (lỗi vĩnh viễn): khi đó không làm gì.
-  void resume() {
-    if (_disposed || _streamFailed) return;
-    _forceNextScan = true;
-    _lastActivity = now();
-    if (_status == LiveOcrStatus.paused) {
-      _setStatus(LiveOcrStatus.waitingForStillCamera);
+  /// Bắt đầu một lần quét mới từ trạng thái canh khung [LiveOcrStatus.ready].
+  /// Đặt lại bộ đếm đứng yên để tránh chụp ngay tại khoảnh khắc người dùng chạm nút.
+  void beginScan() {
+    if (_disposed ||
+        _streamFailed ||
+        _scanning ||
+        _status != LiveOcrStatus.ready) {
+      return;
     }
+    _detector.resetStability();
+    _frameFault = false;
+    _update(() {
+      _error = null;
+      _status = LiveOcrStatus.waitingForStillCamera;
+    });
+  }
+
+  /// Xoá kết quả/lỗi hiện tại và quay về trạng thái canh khung [LiveOcrStatus.ready].
+  /// Không có tác dụng khi đang chụp/đọc hoặc luồng khung hình đã lỗi vĩnh viễn.
+  void resetToFraming() {
+    if (_disposed || _streamFailed || _scanning) return;
+    _detector.resetStability();
+    _frameFault = false;
+    if (_status == LiveOcrStatus.ready && _text.isEmpty && _error == null) {
+      return;
+    }
+    _update(() {
+      _text = '';
+      _error = null;
+      _status = LiveOcrStatus.ready;
+    });
   }
 
   /// Huỷ đăng ký khung hình và giải phóng camera. Gọi nhiều lần vẫn chỉ dispose một lần.
@@ -118,6 +122,10 @@ final class LiveOcrController extends ChangeNotifier {
   void _onFrame(LumaFrame frame) {
     // Luồng đã lỗi là vĩnh viễn: không xử lý khung nào nữa, không ghi status.
     if (_disposed || _streamFailed) return;
+    if (_status != LiveOcrStatus.waitingForStillCamera &&
+        !(_frameFault && !_scanning)) {
+      return;
+    }
     try {
       _detector.addFrame(frame);
     } catch (error) {
@@ -131,41 +139,12 @@ final class LiveOcrController extends ChangeNotifier {
       if (_status == LiveOcrStatus.error) {
         _update(() {
           _error = null;
-          _status = _text.trim().isNotEmpty
-              ? LiveOcrStatus.showing
-              : LiveOcrStatus.waitingForStillCamera;
+          _status = LiveOcrStatus.waitingForStillCamera;
         });
       }
     }
-    final at = now();
-    if (_status == LiveOcrStatus.starting) {
-      _setStatus(LiveOcrStatus.waitingForStillCamera);
-    }
-
-    final stable = _detector.isStable;
-    final changed = _detector.changedSinceCapture;
-    if (!stable || changed) _lastActivity = at;
-
-    if (_status == LiveOcrStatus.paused) {
-      if (!(stable && changed)) return;
-      _setStatus(LiveOcrStatus.waitingForStillCamera);
-    }
-    if (_scanning) return;
-
-    if (stable && (changed || _forceNextScan)) {
-      final last = _lastScanStart;
-      // Nếu chưa đủ minInterval thì bỏ qua và thử lại ở khung sau.
-      if (last == null || at.difference(last) >= minInterval) {
-        unawaited(_scan(at));
-      }
-      return;
-    }
-
-    final idle = at.difference(_lastActivity) >= idlePause;
-    if (idle &&
-        (_status == LiveOcrStatus.waitingForStillCamera ||
-            _status == LiveOcrStatus.showing)) {
-      _setStatus(LiveOcrStatus.paused);
+    if (!_scanning && _detector.isStable) {
+      unawaited(_scan());
     }
   }
 
@@ -184,13 +163,8 @@ final class LiveOcrController extends ChangeNotifier {
     });
   }
 
-  Future<void> _scan(DateTime startedAt) async {
+  Future<void> _scan() async {
     _scanning = true;
-    _forceNextScan = false;
-    _lastScanStart = startedAt;
-    _lastActivity = startedAt;
-    // Mốc so sánh là khung tại thời điểm chụp, nên đặt trước khi chờ capture.
-    _detector.markCaptured();
     _setStatus(LiveOcrStatus.reading);
     try {
       final path = await camera.capture();
@@ -199,13 +173,16 @@ final class LiveOcrController extends ChangeNotifier {
       final result = await recognizer.recognize(path);
       if (_disposed) return;
       _update(() {
-        if (result.trim().isNotEmpty) _text = result;
         // Khi luồng khung hình đã lỗi, giữ nguyên status và error của lỗi đó.
         if (!_streamFailed) {
           _error = null;
-          _status = _text.trim().isNotEmpty
-              ? LiveOcrStatus.showing
-              : LiveOcrStatus.waitingForStillCamera;
+          if (result.trim().isNotEmpty) {
+            _text = result;
+            _status = LiveOcrStatus.showing;
+          } else {
+            _text = '';
+            _status = LiveOcrStatus.noText;
+          }
         }
       });
     } catch (e) {

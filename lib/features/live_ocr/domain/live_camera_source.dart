@@ -32,6 +32,11 @@ abstract interface class LiveCameraOpening {
   Future<void> get opened;
 }
 
+/// Nguồn camera hỗ trợ chạm để lấy nét tại tọa độ chuẩn hóa (x, y trong đoạn 0..1).
+abstract interface class LiveCameraFocusable {
+  Future<void> focusAt(double x, double y);
+}
+
 /// Nguồn ảnh trực tiếp: phát khung độ sáng và chụp ảnh tĩnh khi cần.
 abstract interface class LiveCameraSource {
   /// Phát tối đa khoảng 6 khung hình mỗi giây.

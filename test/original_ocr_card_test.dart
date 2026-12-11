@@ -547,6 +547,8 @@ Future<void> _liveScan(
   await tester.pumpAndSettle();
   await tester.tap(find.widgetWithText(ListTile, 'Quét trực tiếp'));
   await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(FilledButton, 'Bắt đầu quét'));
+  await tester.pump();
   for (var i = 0; i < 4; i++) {
     cameras.last.push(100);
     await _settle(tester);

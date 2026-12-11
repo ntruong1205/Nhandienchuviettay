@@ -15,6 +15,11 @@ const Set<String> _permissionDeniedCodes = {
   'CameraAccessRestricted',
 };
 
+/// Nguồn camera có widget xem trước riêng.
+abstract interface class LiveCameraPreview {
+  Widget buildPreview();
+}
+
 /// Camera sau trên thiết bị thật, dựng trên [CameraController].
 ///
 /// Phát khung độ sáng 32 × 32 khoảng 6 lần mỗi giây lấy từ mặt phẳng Y của luồng yuv420.
@@ -23,7 +28,12 @@ const Set<String> _permissionDeniedCodes = {
 ///
 /// Ảnh chụp do plugin ghi vào thư mục cache. Mỗi lần chụp thành công xoá ảnh chụp trước đó;
 /// ảnh cuối cùng xoá khi [dispose]. Xoá là best-effort, lỗi xoá bị bỏ qua.
-final class CameraLiveSource implements LiveCameraSource, LiveCameraOpening {
+final class CameraLiveSource
+    implements
+        LiveCameraSource,
+        LiveCameraOpening,
+        LiveCameraFocusable,
+        LiveCameraPreview {
   CameraLiveSource() {
     _opened = _open();
     // Đã có người đợi [opened] hoặc không: lỗi đã được gắn bắt, không thành lỗi không được bắt.
@@ -50,6 +60,7 @@ final class CameraLiveSource implements LiveCameraSource, LiveCameraOpening {
   Stream<LumaFrame> get frames => _frames.stream;
 
   /// Xem trước camera; trống cho tới khi camera khởi tạo xong.
+  @override
   Widget buildPreview() {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
@@ -158,6 +169,30 @@ final class CameraLiveSource implements LiveCameraSource, LiveCameraOpening {
     } on StateError catch (error) {
       _badFormat = true;
       _frames.addError(error);
+    }
+  }
+
+  /// Giới hạn tọa độ chạm chuẩn hóa về đoạn [0.0, 1.0].
+  static Offset clampNormalizedPoint(double x, double y) =>
+      Offset(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+
+  @override
+  Future<void> focusAt(double x, double y) async {
+    final controller = _controller;
+    if (_disposed || controller == null || !controller.value.isInitialized) {
+      return;
+    }
+    final point = clampNormalizedPoint(x, y);
+    try {
+      if (controller.value.focusPointSupported) {
+        await controller.setFocusMode(FocusMode.auto);
+        await controller.setFocusPoint(point);
+      }
+      if (controller.value.exposurePointSupported) {
+        await controller.setExposurePoint(point);
+      }
+    } catch (_) {
+      // Một số máy Android báo hỗ trợ nhưng từ chối điểm lấy nét khi đang chuyển trạng thái: bỏ qua.
     }
   }
 

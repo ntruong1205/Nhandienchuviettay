@@ -86,6 +86,8 @@ void main() {
       expect(find.byType(LiveScanPage), findsOneWidget);
       expect(photos.takeCount, 0);
 
+      await tester.tap(find.widgetWithText(FilledButton, 'Bắt đầu quét'));
+      await tester.pump();
       await _pushStill(tester, cameras.single, 100, 4);
       expect(_recognizedText('Em là học xinh.'), findsOneWidget);
 
@@ -382,6 +384,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Quét trực tiếp'));
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Bắt đầu quét'));
+      await tester.pump();
       await _pushStill(tester, cameras.single, 100, 4);
       expect(recognizer.started, ['live.jpg']);
 

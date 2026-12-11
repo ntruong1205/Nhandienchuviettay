@@ -54,6 +54,12 @@ final class FrameStabilityDetector {
     return _meanAbsDiff(captured, current) > changedThreshold;
   }
 
+  /// Đặt lại trạng thái đứng yên để yêu cầu đủ [requiredStableFrames] chênh ổn định mới.
+  void resetStability() {
+    _current = null;
+    _stableRun = 0;
+  }
+
   /// Ghi nhận khung hiện tại làm mốc cảnh đã chụp.
   ///
   /// Nếu chưa có khung nào thì lời gọi bị bỏ qua: không có mốc để so sánh,

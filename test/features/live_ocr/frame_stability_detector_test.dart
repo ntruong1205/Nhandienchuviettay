@@ -95,6 +95,24 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('resetStability() xóa trạng thái đứng yên và đòi hỏi đủ số khung ổn định mới', () {
+      final detector = FrameStabilityDetector();
+      for (var i = 0; i < 4; i++) {
+        detector.addFrame(frameOf(100));
+      }
+      expect(detector.isStable, isTrue);
+
+      detector.resetStability();
+      expect(detector.isStable, isFalse);
+
+      for (var i = 0; i < 3; i++) {
+        detector.addFrame(frameOf(100));
+        expect(detector.isStable, isFalse);
+      }
+      detector.addFrame(frameOf(100));
+      expect(detector.isStable, isTrue);
+    });
   });
 
   group('FrameStabilityDetector.changedSinceCapture', () {
